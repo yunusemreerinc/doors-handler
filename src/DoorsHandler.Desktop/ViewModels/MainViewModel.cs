@@ -336,7 +336,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private IDoorsClient CreateClient(ConnectionMode mode) => mode switch
     {
         ConnectionMode.Demo => new DemoDoorsClient(),
-        _ => new DxlDoorsClient(new ComDxlExecutor()) { ExecutionCycleLimit = CycleLimit },
+        _ => new DxlDoorsClient(new ComDxlExecutor())
+        {
+            ExecutionCycleLimit = CycleLimit,
+            // Created on the UI thread, so status updates while waiting for the DOORS login land there too.
+            ConnectProgress = new Progress<string>(message => StatusText = message),
+        },
     };
 
     private int CycleLimit => _settings.LimitDxlRunTime ? DxlScripts.DefaultCycleLimit : 0;

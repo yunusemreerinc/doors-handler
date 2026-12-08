@@ -12,11 +12,23 @@ public sealed class DxlDoorsClient : IDoorsClient
     private FigureApiSupport? _figureSupport;
     private bool _disposed;
 
-    public DxlDoorsClient(IDxlExecutor executor, TimeSpan? connectTimeout = null)
+    /// <summary>Pause between connection attempts while DOORS is still starting or waiting for login.</summary>
+    public static readonly TimeSpan DefaultStartupRetryDelay = TimeSpan.FromSeconds(2);
+
+    public DxlDoorsClient(IDxlExecutor executor, TimeSpan? connectTimeout = null, TimeSpan? startupRetryDelay = null)
     {
         _executor = executor ?? throw new ArgumentNullException(nameof(executor));
         ConnectTimeout = connectTimeout ?? DefaultConnectTimeout;
+        StartupRetryDelay = startupRetryDelay ?? DefaultStartupRetryDelay;
     }
+
+    public TimeSpan StartupRetryDelay { get; }
+
+    /// <summary>
+    /// Receives a message when connecting has to wait for DOORS to finish starting or for the user
+    /// to log in. Set it to a <see cref="Progress{T}"/> created on the UI thread.
+    /// </summary>
+    public IProgress<string>? ConnectProgress { get; set; }
 
     public TimeSpan ConnectTimeout { get; }
 
@@ -39,29 +51,72 @@ public sealed class DxlDoorsClient : IDoorsClient
 
     public bool IsConnected { get; private set; }
 
+    /// <summary>
+    /// Connects to DOORS. When Windows has to start DOORS, it hands over the DOORS object before
+    /// DOORS has finished starting and before the user has logged in. Until then DOORS rejects
+    /// scripts ("busy") or returns nothing, so those answers are retried until DOORS is ready or
+    /// <see cref="ConnectTimeout"/> runs out. Any other failure (e.g. DOORS was closed) ends at once.
+    /// </summary>
     public async Task<DoorsSessionInfo> ConnectAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        string raw;
-        try
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        DoorsException? notReady = null;
+        while (true)
         {
-            // A COM call cannot be aborted, so on timeout/cancel we stop waiting for it;
-            // the caller disposes this client and a new one is created for the next attempt.
-            raw = await Send(DxlScripts.SessionInfo(), cancellationToken)
-                .WaitAsync(ConnectTimeout, cancellationToken)
-                .ConfigureAwait(false);
+            var remaining = ConnectTimeout - elapsed.Elapsed;
+            if (remaining <= TimeSpan.Zero)
+            {
+                throw ConnectTimedOut(notReady, null);
+            }
+
+            try
+            {
+                // A COM call cannot be aborted, so on timeout/cancel we stop waiting for it;
+                // the caller disposes this client and a new one is created for the next attempt.
+                var raw = await Send(DxlScripts.SessionInfo(), cancellationToken)
+                    .WaitAsync(remaining, cancellationToken)
+                    .ConfigureAwait(false);
+                var info = DxlResultParser.ParseSessionInfo(raw);
+                IsConnected = true;
+                return info;
+            }
+            catch (TimeoutException ex)
+            {
+                throw ConnectTimedOut(notReady, ex);
+            }
+            catch (DoorsException ex) when (IsStillStarting(ex))
+            {
+                if (notReady is null)
+                {
+                    ConnectProgress?.Report("Waiting for DOORS to finish starting… Log in to DOORS to continue.");
+                }
+
+                notReady = ex;
+            }
+
+            var left = ConnectTimeout - elapsed.Elapsed;
+            var pause = left < StartupRetryDelay ? left : StartupRetryDelay;
+            if (pause > TimeSpan.Zero)
+            {
+                await Task.Delay(pause, cancellationToken).ConfigureAwait(false);
+            }
         }
-        catch (TimeoutException ex)
+    }
+
+    /// <summary>What a DOORS client that is still starting or showing its login window answers.</summary>
+    private static bool IsStillStarting(DoorsException ex) =>
+        ex.Kind is DoorsErrorKind.Busy or DoorsErrorKind.ScriptFailed;
+
+    private DoorsException ConnectTimedOut(DoorsException? lastAnswer, Exception? timeout)
+    {
+        var message = $"DOORS did not become ready within {ConnectTimeout.TotalSeconds:0} seconds.";
+        if (lastAnswer is not null)
         {
-            throw new DoorsException(
-                DoorsErrorKind.Timeout,
-                $"DOORS did not respond within {ConnectTimeout.TotalSeconds:0} seconds.",
-                ex);
+            message += $" Last answer from DOORS: {lastAnswer.Message}";
         }
 
-        var info = DxlResultParser.ParseSessionInfo(raw);
-        IsConnected = true;
-        return info;
+        return new DoorsException(DoorsErrorKind.Timeout, message, (Exception?)lastAnswer ?? timeout);
     }
 
     public async Task<DoorsListing> ListItemsAsync(string rootPath, bool recursive, CancellationToken cancellationToken = default)

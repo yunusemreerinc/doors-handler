@@ -14,7 +14,7 @@ A Windows desktop app (WPF, .NET 8) that connects to the IBM DOORS (Classic, 9.x
 - Export the visible list as CSV (UTF-8 with BOM so Excel shows non-ASCII characters correctly; the column separator follows the Windows list separator, so Excel splits the columns).
 - Folders you have no access to don't stop the scan; they are reported as warnings.
 - If connecting or listing fails, an error banner explains **what happened**, **why** and **what to do**, with *Retry*, *Copy details* (to send to your support team) and technical details (HRESULT, privileges, architecture).
-- If DOORS doesn't respond within two minutes (for example because its login window is hidden), the connection times out; you can also click *Cancel* while it waits.
+- If DOORS isn't running, **Connect** starts it and waits until it has finished starting and you have logged in (the status bar says *Waiting for DOORS to finish starting… Log in to DOORS to continue.*). If DOORS isn't ready within two minutes (for example because its login window is hidden), the connection times out; you can also click *Cancel* while it waits.
 - **Light / dark theme**: choose *Light* or *Dark* from the *Theme* list at the top right; the window title bar follows the theme too. The app starts in the dark theme until you choose otherwise. Your choice is saved in `%LOCALAPPDATA%\DoorsHandler\settings.json`.
 - **Demo mode**: try the app with sample data on a machine without DOORS.
 
@@ -189,7 +189,7 @@ When something fails, the app classifies the cause itself and shows it in the er
 | DOORS could not be started | Windows couldn't start DOORS or attach to the running DOORS (`CO_E_SERVER_EXEC_FAILURE`) | Start DOORS yourself and log in, then *Retry*. |
 | Access denied | One program runs as administrator and the other doesn't (`E_ACCESSDENIED`) | Run DOORS and this app with the same privileges. |
 | DOORS busy | A dialog is open in DOORS, or another DXL script is running (`RPC_E_CALL_REJECTED`) | Close the open windows in DOORS, then *Retry*. |
-| Timeout | DOORS didn't respond within 2 minutes; usually its login window is hidden behind other windows | Find the DOORS window and log in, then *Retry*. |
+| Timeout | DOORS wasn't ready within 2 minutes; usually its login window is hidden behind other windows. The technical details show DOORS' last answer | Find the DOORS window and log in, then *Retry*. |
 | Connection lost | DOORS was closed or crashed after connecting | Restart DOORS, then *Retry*. |
 | DOORS could not run the command | The DXL script failed or returned an empty response; a DXL error window may have opened in DOORS | Note the error text and send it to your support team with *Copy details*. |
 | Folder not found | The root folder path is wrong, or you can't see that folder | Check the path (format `/Project/Folder`), or enter `/`. |

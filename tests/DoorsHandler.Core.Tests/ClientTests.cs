@@ -1,4 +1,5 @@
 using DoorsHandler.Core;
+using DoorsHandler.Core.Dxl;
 
 namespace DoorsHandler.Core.Tests;
 
@@ -34,6 +35,34 @@ public class DxlDoorsClientTests
         Assert.Equal("user", session.UserName);
         Assert.Equal("SRS", Assert.Single(listing.Items).Name);
         Assert.Contains("\"/P\"", executor.Scripts[1]);
+    }
+
+    [Fact]
+    public async Task EveryScript_StartsWithTheCurrentRunLimit()
+    {
+        var executor = new FakeExecutor(
+            "OK\nS\tu\tdb\t9.7\n",
+            "OK\n",
+            "OK\nM\tA\t/P/A\t\n");
+        using var client = new DxlDoorsClient(executor);
+
+        await client.ConnectAsync();                       // default: no limit
+        client.ExecutionCycleLimit = DxlScripts.DefaultCycleLimit;
+        await client.ListItemsAsync("/P", recursive: false); // limited from the next script on
+        client.ExecutionCycleLimit = 0;
+        await client.ReadModuleAsync("/P/A");
+
+        Assert.StartsWith("pragma runLim, 0\n", executor.Scripts[0]);
+        Assert.StartsWith("pragma runLim, 1000000\n", executor.Scripts[1]);
+        Assert.StartsWith("pragma runLim, 0\n", executor.Scripts[2]);
+    }
+
+    [Fact]
+    public void ExecutionCycleLimit_RejectsNegativeValues()
+    {
+        using var client = new DxlDoorsClient(new FakeExecutor());
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => client.ExecutionCycleLimit = -1);
     }
 
     [Fact]

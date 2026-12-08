@@ -20,6 +20,23 @@ public sealed class DxlDoorsClient : IDoorsClient
 
     public TimeSpan ConnectTimeout { get; }
 
+    /// <summary>
+    /// DOORS' DXL execution-cycle limit for the scripts this client runs; 0 means no limit, so DOORS
+    /// never stops them with its "Continue / Double time / Halt" prompt. Read when each script is
+    /// sent, so a change applies from the next script.
+    /// </summary>
+    public int ExecutionCycleLimit
+    {
+        get => _executionCycleLimit;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _executionCycleLimit = value;
+        }
+    }
+
+    private int _executionCycleLimit;
+
     public bool IsConnected { get; private set; }
 
     public async Task<DoorsSessionInfo> ConnectAsync(CancellationToken cancellationToken = default)
@@ -30,7 +47,7 @@ public sealed class DxlDoorsClient : IDoorsClient
         {
             // A COM call cannot be aborted, so on timeout/cancel we stop waiting for it;
             // the caller disposes this client and a new one is created for the next attempt.
-            raw = await _executor.ExecuteAsync(DxlScripts.SessionInfo(), cancellationToken)
+            raw = await Send(DxlScripts.SessionInfo(), cancellationToken)
                 .WaitAsync(ConnectTimeout, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -49,61 +66,23 @@ public sealed class DxlDoorsClient : IDoorsClient
 
     public async Task<DoorsListing> ListItemsAsync(string rootPath, bool recursive, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!IsConnected)
-        {
-            throw new InvalidOperationException("Connect to DOORS first.");
-        }
-
-        string raw;
-        try
-        {
-            // No timeout: scanning a large database legitimately takes long. The user can cancel.
-            raw = await _executor.ExecuteAsync(DxlScripts.ListItems(rootPath, recursive), cancellationToken)
-                .WaitAsync(cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (DoorsException ex) when (ex.Kind == DoorsErrorKind.ConnectionLost)
-        {
-            IsConnected = false;
-            throw;
-        }
-
+        EnsureConnected();
+        // No timeout: scanning a large database legitimately takes long. The user can cancel.
+        var raw = await RunAsync(DxlScripts.ListItems(rootPath, recursive), cancellationToken).ConfigureAwait(false);
         return DxlResultParser.ParseListing(raw);
     }
 
     public async Task<DoorsModuleContent> ReadModuleAsync(string moduleFullName, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!IsConnected)
-        {
-            throw new InvalidOperationException("Connect to DOORS first.");
-        }
-
-        string raw;
-        try
-        {
-            // No timeout: large modules legitimately take long to read. The user can cancel.
-            raw = await _executor.ExecuteAsync(DxlScripts.ReadModule(moduleFullName), cancellationToken)
-                .WaitAsync(cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (DoorsException ex) when (ex.Kind == DoorsErrorKind.ConnectionLost)
-        {
-            IsConnected = false;
-            throw;
-        }
-
+        EnsureConnected();
+        // No timeout: large modules legitimately take long to read. The user can cancel.
+        var raw = await RunAsync(DxlScripts.ReadModule(moduleFullName), cancellationToken).ConfigureAwait(false);
         return DxlResultParser.ParseModuleContent(raw);
     }
 
     public async Task<DoorsFigureExport> ExportFiguresAsync(string moduleFullName, string directory, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!IsConnected)
-        {
-            throw new InvalidOperationException("Connect to DOORS first.");
-        }
+        EnsureConnected();
 
         // Which DXL figure functions exist differs between DOORS versions; ask once per connection.
         _figureSupport ??= DxlResultParser.ParseFigureProbe(await RunAsync(FigureScripts.Probe(), cancellationToken).ConfigureAwait(false));
@@ -119,12 +98,21 @@ public sealed class DxlDoorsClient : IDoorsClient
         return DxlResultParser.ParseFigures(raw);
     }
 
+    private void EnsureConnected()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!IsConnected)
+        {
+            throw new InvalidOperationException("Connect to DOORS first.");
+        }
+    }
+
     /// <summary>Runs a script without a timeout (the user can cancel); marks the client disconnected if DOORS went away.</summary>
     private async Task<string> RunAsync(string dxl, CancellationToken cancellationToken)
     {
         try
         {
-            return await _executor.ExecuteAsync(dxl, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await Send(dxl, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (DoorsException ex) when (ex.Kind == DoorsErrorKind.ConnectionLost)
         {
@@ -132,6 +120,10 @@ public sealed class DxlDoorsClient : IDoorsClient
             throw;
         }
     }
+
+    /// <summary>Every script goes through here, so each one starts with the current run-limit pragma.</summary>
+    private Task<string> Send(string dxl, CancellationToken cancellationToken) =>
+        _executor.ExecuteAsync(DxlScripts.WithRunLimit(dxl, ExecutionCycleLimit), cancellationToken);
 
     public void Dispose()
     {

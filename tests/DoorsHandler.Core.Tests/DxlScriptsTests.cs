@@ -55,21 +55,21 @@ public class DxlScriptsTests
         }
     }
 
-    [Fact]
-    public void EveryScript_DisablesTheExecutionTimeLimitFirst()
+    [Theory]
+    [InlineData(0, "pragma runLim, 0\n")]
+    [InlineData(DxlScripts.DefaultCycleLimit, "pragma runLim, 1000000\n")]
+    public void WithRunLimit_PutsThePragmaFirst(int cycles, string expectedStart)
     {
-        var support = new FigureApiSupport(OleFigureApi.ExportPicturePng, true, "");
-        var scripts = new[]
-        {
-            DxlScripts.SessionInfo(),
-            DxlScripts.ListItems("/", true),
-            DxlScripts.ReadModule("/P/SRS"),
-            FigureScripts.Probe(),
-            FigureScripts.ExportFigures("/P/SRS", @"C:\out", support),
-        };
+        var script = DxlScripts.WithRunLimit(DxlScripts.SessionInfo(), cycles);
 
-        // Otherwise DOORS interrupts long runs with its "Continue / Double time / Halt" prompt.
-        Assert.All(scripts, s => Assert.StartsWith("pragma runLim, 0\n", s));
+        Assert.StartsWith(expectedStart, script);
+        Assert.EndsWith(DxlScripts.SessionInfo(), script);
+    }
+
+    [Fact]
+    public void WithRunLimit_RejectsNegativeLimits()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => DxlScripts.WithRunLimit("x", -1));
     }
 
     [Fact]

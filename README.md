@@ -153,7 +153,7 @@ The DOORS client provides a COM automation server called `DOORS.Application`. Th
 2. The script returns its result with `oleSetResult(...)`, which the app reads from the `result` property.
 3. The result is a simple tab-separated line protocol (`OK`, `ERR`, `S`, `I`, `W`, … lines); field values are escaped so tabs or line breaks in descriptions can't break the protocol.
 
-Every script starts with `pragma runLim, 0`, which switches off DOORS' DXL execution-cycle limit for that script, so long listings and exports aren't interrupted by DOORS' *Continue / Double time / Halt* prompt.
+Every script starts with a `pragma runLim` line, which sets DOORS' DXL execution-cycle limit for that script. The **Limit DXL run time** checkbox at the top right chooses it (remembered between runs). Unticked (default): `pragma runLim, 0`, no limit, so long listings and exports are never interrupted by DOORS' *Continue / Double time / Halt* prompt. Ticked: `pragma runLim, 1000000`, so DOORS asks after 1,000,000 cycles, which also stops a script that never ends. A change applies from the next DOORS operation.
 
 COM calls run on a separate STA thread, so the window doesn't freeze while DOORS performs a long scan.
 

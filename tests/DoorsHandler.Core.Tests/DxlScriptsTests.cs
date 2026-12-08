@@ -55,6 +55,23 @@ public class DxlScriptsTests
         }
     }
 
+    [Theory]
+    [InlineData(0, "pragma runLim, 0\n")]
+    [InlineData(DxlScripts.DefaultCycleLimit, "pragma runLim, 1000000\n")]
+    public void WithRunLimit_PutsThePragmaFirst(int cycles, string expectedStart)
+    {
+        var script = DxlScripts.WithRunLimit(DxlScripts.SessionInfo(), cycles);
+
+        Assert.StartsWith(expectedStart, script);
+        Assert.EndsWith(DxlScripts.SessionInfo(), script);
+    }
+
+    [Fact]
+    public void WithRunLimit_RejectsNegativeLimits()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => DxlScripts.WithRunLimit("x", -1));
+    }
+
     [Fact]
     public void Scripts_AreAscii_SoTheyWorkWithAnyDoorsCodePage()
     {

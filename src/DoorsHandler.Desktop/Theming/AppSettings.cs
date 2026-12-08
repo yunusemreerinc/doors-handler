@@ -22,6 +22,12 @@ public sealed class AppSettings
     /// <summary>Whether the JSON export also saves the modules' figures as image files.</summary>
     public bool IncludeFigures { get; set; } = true;
 
+    /// <summary>
+    /// Whether DOORS limits how long the app's DXL scripts may run. Off by default: DOORS then never
+    /// interrupts a long listing or export with its "Continue / Double time / Halt" prompt.
+    /// </summary>
+    public bool LimitDxlRunTime { get; set; }
+
     /// <summary>The root folder of the last successful listing; filled in when the app starts.</summary>
     public string LastRootFolder { get; set; } = string.Empty;
 

@@ -21,6 +21,24 @@ namespace DoorsHandler.Core.Dxl;
 /// </remarks>
 public static class DxlScripts
 {
+    /// <summary>
+    /// Execution-cycle limit used when the user chooses to limit DXL run time: DOORS shows its
+    /// "Continue / Double time / Halt" prompt after this many cycles (same value as DoorsIntegration).
+    /// </summary>
+    public const int DefaultCycleLimit = 1_000_000;
+
+    /// <summary>
+    /// Prefixes <paramref name="script"/> with <c>pragma runLim</c>, which sets DOORS' DXL
+    /// execution-cycle limit for that script (IBM DXL Reference Manual). 0 switches the limit off,
+    /// so DOORS never interrupts the script with its execution-time prompt; any other value makes
+    /// DOORS ask after that many cycles. Pragmas must come first in a script.
+    /// </summary>
+    public static string WithRunLimit(string script, int cycles)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(cycles);
+        return $"pragma runLim, {cycles}\n" + script;
+    }
+
     // Helpers shared by all scripts. Names are prefixed with "dh" to avoid clashing
     // with DXL built-ins or user-defined globals in the DOORS session.
     internal const string Prelude = """

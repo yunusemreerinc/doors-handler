@@ -116,6 +116,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<Option<AppTheme>> Themes { get; }
 
     /// <summary>Applies the chosen theme immediately and remembers it for the next start.</summary>
+    /// <summary>
+    /// Whether DOORS may interrupt long-running scripts with its "Continue / Double time / Halt"
+    /// prompt (remembered for the next start). Applies from the next script, also mid-session.
+    /// </summary>
+    public bool LimitDxlRunTime
+    {
+        get => _settings.LimitDxlRunTime;
+        set
+        {
+            if (_settings.LimitDxlRunTime == value) return;
+            _settings.LimitDxlRunTime = value;
+            _settings.Save();
+            if (_client is DxlDoorsClient doors)
+            {
+                doors.ExecutionCycleLimit = CycleLimit;
+            }
+
+            OnPropertyChanged();
+        }
+    }
+
     /// <summary>Whether the JSON export also saves figures (remembered for the next start).</summary>
     public bool IncludeFigures
     {
@@ -312,11 +333,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private static IDoorsClient CreateClient(ConnectionMode mode) => mode switch
+    private IDoorsClient CreateClient(ConnectionMode mode) => mode switch
     {
         ConnectionMode.Demo => new DemoDoorsClient(),
-        _ => new DxlDoorsClient(new ComDxlExecutor()),
+        _ => new DxlDoorsClient(new ComDxlExecutor()) { ExecutionCycleLimit = CycleLimit },
     };
+
+    private int CycleLimit => _settings.LimitDxlRunTime ? DxlScripts.DefaultCycleLimit : 0;
 
     private void Disconnect()
     {

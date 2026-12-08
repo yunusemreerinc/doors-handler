@@ -143,13 +143,60 @@ public class DxlDoorsClientErrorTests
     }
 
     [Fact]
-    public async Task Connect_WithEmptyResult_ReportsScriptFailure()
+    public async Task Connect_WhenDoorsNeverAnswers_TimesOutWithItsLastAnswer()
     {
-        using var client = new DxlDoorsClient(new EmptyExecutor());
+        // An empty answer is what a DOORS that is still starting returns, so it is retried until the timeout.
+        using var client = new DxlDoorsClient(new EmptyExecutor(), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(20));
 
         var ex = await Assert.ThrowsAsync<DoorsException>(() => client.ConnectAsync());
 
-        Assert.Equal(DoorsErrorKind.ScriptFailed, ex.Kind);
+        Assert.Equal(DoorsErrorKind.Timeout, ex.Kind);
+        Assert.Contains("empty response", ex.Message);
+        Assert.False(client.IsConnected);
+    }
+
+    [Fact]
+    public async Task Connect_WhileDoorsStartsUp_RetriesUntilTheUserHasLoggedIn()
+    {
+        // Windows hands over a freshly started DOORS before it is ready: busy, then empty, then ready.
+        var executor = new SequenceExecutor(
+            () => Task.FromException<string>(new DoorsException(DoorsErrorKind.Busy, "login window open")),
+            () => Task.FromResult(string.Empty),
+            () => Task.FromResult("OK\nS\tjdoe\tdb\t9.7\n"));
+        var messages = new List<string>();
+        using var client = new DxlDoorsClient(executor, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(10))
+        {
+            ConnectProgress = new SynchronousProgress(messages.Add),
+        };
+
+        var session = await client.ConnectAsync();
+
+        Assert.Equal("jdoe", session.UserName);
+        Assert.True(client.IsConnected);
+        Assert.Equal(3, executor.Calls);
+        Assert.Contains("Log in to DOORS", Assert.Single(messages)); // reported once, not per attempt
+    }
+
+    [Fact]
+    public async Task Connect_WhenDoorsIsClosedDuringStartup_FailsAtOnce()
+    {
+        var executor = new SequenceExecutor(
+            () => Task.FromException<string>(new DoorsException(DoorsErrorKind.ConnectionLost, "closed")));
+        using var client = new DxlDoorsClient(executor, TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(10));
+
+        var ex = await Assert.ThrowsAsync<DoorsException>(() => client.ConnectAsync());
+
+        Assert.Equal(DoorsErrorKind.ConnectionLost, ex.Kind);
+        Assert.Equal(1, executor.Calls);
+    }
+
+    [Fact]
+    public async Task Connect_CanBeCancelledWhileWaitingForLogin()
+    {
+        using var client = new DxlDoorsClient(new BusyExecutor(), TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(20));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.ConnectAsync(cts.Token));
     }
 
     [Fact]
@@ -170,11 +217,28 @@ public class DxlDoorsClientErrorTests
     private sealed class SequenceExecutor(params Func<Task<string>>[] steps) : IDxlExecutor
     {
         private readonly Queue<Func<Task<string>>> _steps = new(steps);
+        public int Calls { get; private set; }
 
-        public Task<string> ExecuteAsync(string dxl, CancellationToken cancellationToken = default) =>
-            _steps.Dequeue()();
+        public Task<string> ExecuteAsync(string dxl, CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            return _steps.Dequeue()();
+        }
 
         public void Dispose() { }
+    }
+
+    private sealed class BusyExecutor : IDxlExecutor
+    {
+        public Task<string> ExecuteAsync(string dxl, CancellationToken cancellationToken = default) =>
+            Task.FromException<string>(new DoorsException(DoorsErrorKind.Busy, "login window open"));
+
+        public void Dispose() { }
+    }
+
+    private sealed class SynchronousProgress(Action<string> report) : IProgress<string>
+    {
+        public void Report(string value) => report(value);
     }
 
     private sealed class EmptyExecutor : IDxlExecutor

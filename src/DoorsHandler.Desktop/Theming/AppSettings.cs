@@ -19,6 +19,9 @@ public sealed class AppSettings
     /// </summary>
     public AppTheme Theme { get; set; } = AppTheme.Dark;
 
+    /// <summary>Whether the JSON export also saves the modules' figures as image files.</summary>
+    public bool IncludeFigures { get; set; } = true;
+
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DoorsHandler", "settings.json");
 

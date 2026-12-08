@@ -23,7 +23,7 @@ public static class DxlScripts
 {
     // Helpers shared by all scripts. Names are prefixed with "dh" to avoid clashing
     // with DXL built-ins or user-defined globals in the DOORS session.
-    private const string Prelude = """
+    internal const string Prelude = """
         Buffer dhOut = create
 
         string dhEsc(string s) {

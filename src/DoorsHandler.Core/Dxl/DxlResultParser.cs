@@ -83,6 +83,53 @@ public static class DxlResultParser
         return new DoorsModuleContent(name, fullName, description, definitions, objects, warnings);
     }
 
+    /// <summary>
+    /// Parses the result of <see cref="FigureScripts.Probe"/>: which figure variants compile in this DOORS.
+    /// </summary>
+    public static FigureApiSupport ParseFigureProbe(string? raw)
+    {
+        var results = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var fields in ReadLines(raw))
+        {
+            if (fields[0] == "P") results[Field(fields, 1)] = Field(fields, 2);
+        }
+
+        bool Supported(string key) => results.TryGetValue(key, out var messages) && CompiledCleanly(messages);
+
+        var ole = Supported(FigureScripts.ProbeOlePng) ? OleFigureApi.ExportPicturePng
+            : Supported(FigureScripts.ProbeOleBitmap) ? OleFigureApi.OleSaveBitmap
+            : OleFigureApi.None;
+        var details = string.Join(Environment.NewLine, results
+            .Where(r => !CompiledCleanly(r.Value))
+            .Select(r => $"{r.Key}: {r.Value.Trim()}"));
+        return new FigureApiSupport(ole, Supported(FigureScripts.ProbePicture), details);
+    }
+
+    /// <summary><c>checkDXL</c> returns nothing, or only warnings (<c>-W-</c>), for code that compiles.</summary>
+    private static bool CompiledCleanly(string messages) =>
+        string.IsNullOrWhiteSpace(messages) || (messages.Contains("-W-") && !messages.Contains("-E-"));
+
+    /// <summary>Parses the result of <see cref="FigureScripts.ExportFigures"/>.</summary>
+    public static DoorsFigureExport ParseFigures(string? raw)
+    {
+        var figures = new List<DoorsFigure>();
+        var warnings = new List<string>();
+        foreach (var fields in ReadLines(raw))
+        {
+            switch (fields[0])
+            {
+                case "F":
+                    figures.Add(new DoorsFigure(Int(Field(fields, 1)), Int(Field(fields, 2)), Field(fields, 3), Field(fields, 4)));
+                    break;
+                case "W":
+                    warnings.Add(DescribeWarning(Field(fields, 1), Field(fields, 2)));
+                    break;
+            }
+        }
+
+        return new DoorsFigureExport(figures, warnings);
+    }
+
     private const int FirstAttributeField = 11;
 
     private static DoorsObject ParseObject(string[] fields, List<DoorsAttributeDefinition> definitions)
@@ -174,6 +221,7 @@ public static class DxlResultParser
     {
         "FOLDER_INACCESSIBLE" => $"Could not read the contents of '{detail}' (you may not have access).",
         "DXL" => $"DOORS warning: {detail.Trim()}",
+        "FIGURE_FAILED" => $"A figure in object {detail.Trim()} could not be saved.",
         _ => string.IsNullOrEmpty(detail) ? code : $"{code}: {detail}",
     };
 

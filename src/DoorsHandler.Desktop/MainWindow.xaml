@@ -69,12 +69,27 @@
             <Button DockPanel.Dock="Right" Content="List modules" Style="{StaticResource PrimaryButton}"
                     Command="{Binding ListCommand}" />
             <CheckBox DockPanel.Dock="Right" Content="Include subfolders" IsChecked="{Binding Recursive}" />
-            <TextBox x:Name="RootPathBox" Text="{Binding RootPath, UpdateSourceTrigger=PropertyChanged}"
-                     ToolTip="e.g. /Project Name/Requirements — use / for the whole database">
-                <TextBox.InputBindings>
-                    <KeyBinding Key="Enter" Command="{Binding ListCommand}" />
-                </TextBox.InputBindings>
-            </TextBox>
+            <Grid>
+                <TextBox x:Name="RootPathBox" Text="{Binding RootPath, UpdateSourceTrigger=PropertyChanged}"
+                         ToolTip="e.g. /Project Name/Requirements — use / for the whole database">
+                    <TextBox.InputBindings>
+                        <KeyBinding Key="Enter" Command="{Binding ListCommand}" />
+                    </TextBox.InputBindings>
+                </TextBox>
+                <TextBlock Text="e.g. /Project Name/Requirements, or / for the whole database" IsHitTestVisible="False"
+                           Margin="12,0" VerticalAlignment="Center" Foreground="{DynamicResource PlaceholderBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding RootPath}" Value="">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
         </DockPanel>
 
         <!-- Filter -->
@@ -144,7 +159,7 @@
 
             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"
                        TextAlignment="Center" IsHitTestVisible="False"
-                       Text="No modules listed yet.&#x0a;Connect to DOORS and the list will load automatically.">
+                       Text="{Binding EmptyListText}">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Setter Property="Visibility" Value="Collapsed" />

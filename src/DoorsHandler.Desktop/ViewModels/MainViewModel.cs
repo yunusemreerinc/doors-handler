@@ -44,7 +44,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private Option<ItemFilter> _selectedFilter;
     private DoorsSessionInfo? _session;
     private bool _isBusy;
-    private string _rootPath = "/";
+    private string _rootPath = string.Empty;
     private bool _recursive = true;
     private string _filterText = string.Empty;
     private string _statusText = "Not connected. Click \"Connect\" to start.";
@@ -91,7 +91,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         ConnectCommand = new AsyncRelayCommand(ConnectAsync, () => !IsConnected && !IsBusy);
         DisconnectCommand = new RelayCommand(_ => Disconnect(), _ => IsConnected && !IsBusy);
-        ListCommand = new AsyncRelayCommand(ListAsync, () => IsConnected && !IsBusy);
+        // Listing starts only when the user asks for it, for the root folder they entered ("/" for everything).
+        ListCommand = new AsyncRelayCommand(ListAsync, () => IsConnected && !IsBusy && !string.IsNullOrWhiteSpace(RootPath));
         CancelCommand = new RelayCommand(_ => _operationCts?.Cancel(), _ => IsBusy && _operationCts is not null);
         ExportCommand = new RelayCommand(_ => Export(), _ => !IsBusy && VisibleCount > 0);
         CopyPathCommand = new RelayCommand(_ => CopyPath(), _ => SelectedItem is not null);
@@ -204,6 +205,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _rootPath, value);
     }
 
+    /// <summary>Hint shown in the empty module list: what to do next.</summary>
+    public string EmptyListText =>
+        !IsConnected ? "Connect to DOORS to get started."
+        : _lastListedRoot.Length == 0 ? "Enter a root folder (or / for the whole database)\nand click \"List modules\"."
+        : $"Nothing found under '{_lastListedRoot}'.";
+
     public bool Recursive
     {
         get => _recursive;
@@ -276,7 +283,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             _client = CreateClient(SelectedMode.Value);
             SetSession(await _client.ConnectAsync(_operationCts.Token));
-            StatusText = $"Connected: {SessionText}";
+            StatusText = $"Connected: {SessionText}. Enter a root folder and click \"List modules\".";
         }
         catch (Exception ex)
         {
@@ -302,8 +309,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _operationCts = null;
             IsBusy = false;
         }
-
-        await ListAsync();
     }
 
     private static IDoorsClient CreateClient(ConnectionMode mode) => mode switch
@@ -327,6 +332,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private async Task ListAsync()
     {
         if (_client is null) return;
+        if (string.IsNullOrWhiteSpace(RootPath))
+        {
+            // Never fall back to scanning the whole database: "/" has to be asked for explicitly.
+            StatusText = "Enter a root folder (or / for the whole database) and click \"List modules\".";
+            return;
+        }
 
         IsBusy = true;
         Error = null;
@@ -590,11 +601,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ModuleCount));
         OnPropertyChanged(nameof(CountText));
         OnPropertyChanged(nameof(HasWarnings));
+        OnPropertyChanged(nameof(EmptyListText));
     }
 
     private void SetSession(DoorsSessionInfo? session)
     {
         _session = session;
+        OnPropertyChanged(nameof(EmptyListText));
         OnPropertyChanged(nameof(IsConnected));
         OnPropertyChanged(nameof(CanChangeMode));
         OnPropertyChanged(nameof(SessionText));

@@ -55,8 +55,8 @@ In Visual Studio, open `DoorsHandler.sln` and set **DoorsHandler.Desktop** as th
 
 1. With *IBM DOORS (local client)* selected under **Connection**, click **Connect**.
    If DOORS isn't running, Windows starts it and DOORS shows its own login window; the app connects once you have logged in.
-2. Once connected, the path in **Root folder** (default `/`) is listed automatically.
-3. To list somewhere else, type a path and press Enter (e.g. `/Vehicle Project/Requirements`), or double-click a folder in the list.
+2. Enter the folder or project to start from in **Root folder** (e.g. `/Vehicle Project/Requirements`, or `/` for the whole database) and click **List modules** or press Enter. Nothing is listed until you do.
+3. To list somewhere else, change the path and list again, or double-click a folder in the list.
 4. Scanning the whole tree of a large database can take a while; untick *Include subfolders* to list only the contents of that folder.
 
 ## JSON export

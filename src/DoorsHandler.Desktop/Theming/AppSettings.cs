@@ -22,6 +22,9 @@ public sealed class AppSettings
     /// <summary>Whether the JSON export also saves the modules' figures as image files.</summary>
     public bool IncludeFigures { get; set; } = true;
 
+    /// <summary>The root folder of the last successful listing; filled in when the app starts.</summary>
+    public string LastRootFolder { get; set; } = string.Empty;
+
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DoorsHandler", "settings.json");
 

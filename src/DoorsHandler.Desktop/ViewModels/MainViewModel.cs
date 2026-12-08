@@ -60,6 +60,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(AppSettings settings, bool demo = false)
     {
         _settings = settings;
+        _rootPath = settings.LastRootFolder ?? string.Empty;
         Themes =
         [
             new(AppTheme.Light, "Light"),
@@ -355,6 +356,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Warnings.Clear();
             foreach (var warning in listing.Warnings) Warnings.Add(warning);
             _lastListedRoot = root;
+            RememberRootFolder(root);
             RefreshView();
             StatusText = $"Listed '{root}' ({DateTime.Now:HH:mm:ss}).";
         }
@@ -477,6 +479,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         string.Join("_", name.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries)) is { Length: > 0 } s
             ? s
             : "doors";
+
+    /// <summary>
+    /// Saves the root folder for the next start. Only successful listings are remembered, so a typo
+    /// or a folder that no longer exists doesn't replace the last good one.
+    /// </summary>
+    private void RememberRootFolder(string root)
+    {
+        if (_settings.LastRootFolder == root) return;
+        _settings.LastRootFolder = root;
+        _settings.Save();
+    }
 
     /// <summary>Repeats the operation that failed; reconnects first if the connection is gone.</summary>
     private Task RetryAsync()

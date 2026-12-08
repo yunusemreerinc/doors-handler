@@ -101,6 +101,29 @@ public sealed class DemoDoorsClient : IDoorsClient
             "demo", "01.10.2026", "demo", "05.11.2026",
             definitions.Select((d, i) => (d.Name, Value: values[i])).ToDictionary(x => x.Name, x => x.Value));
 
+    /// <summary>
+    /// Writes a sample diagram for a few requirements of each formal module, as if DOORS had
+    /// exported embedded OLE figures.
+    /// </summary>
+    public async Task<DoorsFigureExport> ExportFiguresAsync(string moduleFullName, string directory, CancellationToken cancellationToken = default)
+    {
+        var content = await ReadModuleAsync(moduleFullName, cancellationToken).ConfigureAwait(false);
+        var image = Convert.FromBase64String(SampleFigurePng);
+        var figures = new List<DoorsFigure>();
+        foreach (var obj in content.Objects.Where(o => o.Level == 2 && o.AbsoluteNumber % 5 == 2))
+        {
+            var fileName = $"{obj.AbsoluteNumber}_1.png";
+            await File.WriteAllBytesAsync(Path.Combine(directory, fileName), image, cancellationToken).ConfigureAwait(false);
+            figures.Add(new DoorsFigure(obj.AbsoluteNumber, 1, "ole", fileName));
+        }
+
+        return new DoorsFigureExport(figures, []);
+    }
+
+    // 240x120 PNG: "Sensor --CAN--> ECU" block diagram.
+    private const string SampleFigurePng =
+        "iVBORw0KGgoAAAANSUhEUgAAAPAAAAB4CAMAAAD7aI8VAAAAKlBMVEX+/v6itMtfe50pZrAfX62zx+Bti6/V5fnK1+eWoK1SWWM7QUg3PEMmKzHsda/oAAACgklEQVR42u2aCZLiMAxFkWJHXu9/3ZGy0MMUq4NDT/ivKNyYRujZijEkpxMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAfBTiwTUwMP2XefmmqEts30+3V17eudFLE350rptxt7wGR21hDXKDdBLemtetuOTG9rgio+t0HHfLa3CNdTPjHT+RffBhaqY7K4nHZdEtr8FtiStyu3bOCEeKUdukdyfWTEJ8QrhTXm5rYPcw97hUF5GNuto/I9wtrx2E+dxGXTs58NGF09yopYmyzvTBhXleoiLHmMTmm/2xhW3B0hWa9b+JTJj42MI2t0zTrAqf5oXr2MItQPiQwuPPDmwn4TGXxJ8TdsN5B3xV2CeD7I+ctaVkvYleyesicMwUKH5Q+Oeb7HXhSkrQlr2PWfO13hJfyesicFpfGqdx1B1w4qCtDqtfO32kFPsJ67dguSO85JnWCdoozDmGqU0UC8lYWV0lVN38k8QS9SZUE/mewnNd3xD2ikilNwkHrjWTGgabTxnTNKhUwhpXO6n+G7j9l5g7v9DcEM6KD9W/SdhicvVUizILi/qlakVs72L6+ZPC87y8bYZlfv16qJhwqHNknoSpXBHer6TX6sr89+O6YZW2FUrFso2ZX4VDsKN6Win0M6u78J1FaxWONdrxZ6uLPijSLMy1ZIvhU8laKIsw1Zyyl5C0zENv4bsfS1SNSbKWylZxCrULq5+/bJdjJ8yd4YXATcIPNh7XEg3Xn8fW8lcK75EXhCEMYQhDGMK/SHiHk2lNdMtrl9OlTcKd8vq6E+LS69KC7VPcKa+vu6jl6y5bOh3xwrRelxYBAAAAAAAAAAAAAAAAAAAAAAAAAAAAwHP8Aa7Wkq/33tmdAAAAAElFTkSuQmCC";
+
     public void Dispose() => IsConnected = false;
 
     private static DoorsItem Item(DoorsItemType type, string path, string description) =>

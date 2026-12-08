@@ -34,6 +34,9 @@ public enum DoorsErrorKind
 
     /// <summary>A module could not be opened (missing, no read access, or locked).</summary>
     ModuleNotAccessible,
+
+    /// <summary>The DOORS client has none of the DXL functions used to save figures as images.</summary>
+    FiguresNotSupported,
 }
 
 /// <summary>Maps COM HRESULTs returned by the DOORS automation server to <see cref="DoorsErrorKind"/>.</summary>
@@ -127,6 +130,9 @@ public sealed record DoorsErrorReport(
         DoorsErrorKind.ModuleNotAccessible => (
             "The module could not be opened.",
             "Check that the module still exists and that you have read access. Someone may have locked it exclusively; refresh the list and try again."),
+        DoorsErrorKind.FiguresNotSupported => (
+            "This DOORS version doesn't support the DXL functions used to save figures as images.",
+            "Untick \"Include figures\" to export the text without figures. Use \"Copy details\" to send the DOORS messages in the technical details to your support team, so figure export can be adapted to your DOORS version."),
         _ => (
             "An unexpected error occurred.",
             "Click \"Retry\". If the problem persists, use \"Copy details\" to send the information to your support team."),

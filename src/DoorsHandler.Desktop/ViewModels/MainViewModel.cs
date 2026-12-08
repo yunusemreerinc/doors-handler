@@ -114,6 +114,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<Option<AppTheme>> Themes { get; }
 
     /// <summary>Applies the chosen theme immediately and remembers it for the next start.</summary>
+    /// <summary>Whether the JSON export also saves figures (remembered for the next start).</summary>
+    public bool IncludeFigures
+    {
+        get => _settings.IncludeFigures;
+        set
+        {
+            if (_settings.IncludeFigures == value) return;
+            _settings.IncludeFigures = value;
+            _settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
     public Option<AppTheme> SelectedTheme
     {
         get => _selectedTheme;
@@ -374,44 +387,65 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IsBusy = true;
         Error = null;
         _operationCts = new CancellationTokenSource();
-        var progress = new Progress<ModuleExportProgress>(p =>
-            StatusText = $"Reading module {p.Index} of {p.Total}: {p.ModuleFullName}…");
+        var progress = new Progress<ModuleExportProgress>(p => StatusText = p.Figures
+            ? $"Saving figures of module {p.Index} of {p.Total}: {p.ModuleFullName}…"
+            : $"Reading module {p.Index} of {p.Total}: {p.ModuleFullName}…");
+        FigureExportOptions? figures = null;
         try
         {
-            var results = await ModuleJsonExporter.ReadModulesAsync(_client, modules, progress, _operationCts.Token);
+            // Figures go to "<json name>_figures" next to the JSON file, one sub-folder per module.
+            if (IncludeFigures)
+            {
+                figures = FigureExportOptions.ForJsonFile(dialog.FileName, FigureConverter.ToPng);
+            }
+
+            var results = await ModuleJsonExporter.ReadModulesAsync(_client, modules, progress, _operationCts.Token, figures);
             var failed = results.Where(r => !r.Succeeded).ToList();
 
             if (failed.Count == results.Count)
             {
                 // Nothing useful to save: explain the (first) reason instead of writing an empty file.
+                figures?.DeleteFolder();
                 ReportError(results.Count == 1 ? "Could not export the module" : "Could not export the modules",
                     failed[0].Error!, retry: ExportJsonAsync);
                 return;
             }
 
-            await ModuleJsonExporter.WriteAsync(dialog.FileName, results, _session, DateTimeOffset.Now, _operationCts.Token);
+            var figureCount = results.Sum(r => r.Figures.Count);
+            if (figures is not null && figureCount == 0)
+            {
+                figures.DeleteFolder();
+            }
+
+            await ModuleJsonExporter.WriteAsync(dialog.FileName, results, _session, DateTimeOffset.Now, _operationCts.Token,
+                figuresFolder: figureCount > 0 ? figures!.RelativeRoot : null);
 
             Warnings.Clear();
             foreach (var f in failed) Warnings.Add($"'{f.Module.FullName}' could not be exported: {f.Error!.Message}");
             foreach (var r in results.Where(r => r.Succeeded))
             {
-                foreach (var w in r.Content!.Warnings) Warnings.Add($"'{r.Module.FullName}': {w}");
+                foreach (var w in r.Content!.Warnings.Concat(r.FigureWarnings)) Warnings.Add($"'{r.Module.FullName}': {w}");
             }
 
             RefreshView();
 
             var objects = results.Sum(r => r.Content?.Objects.Count ?? 0);
-            var summary = $"Exported {results.Count - failed.Count} module(s) ({objects} objects) to {dialog.FileName}";
+            var counts = figures is null ? $"{objects} objects" : $"{objects} objects, {figureCount} figures";
+            var summary = $"Exported {results.Count - failed.Count} module(s) ({counts}) to {dialog.FileName}";
+            if (figureCount > 0) summary += $" · figures in the '{figures!.RelativeRoot}' folder";
             if (failed.Count > 0) summary += $" · {failed.Count} module(s) could not be exported (see warnings)";
+            if (results.Any(r => r.FigureWarnings.Count > 0)) summary += " · some figures could not be saved (see warnings)";
             if (skipped > 0) summary += $" · {skipped} item(s) skipped because they are not formal modules";
             StatusText = summary;
         }
         catch (OperationCanceledException)
         {
+            figures?.DeleteFolder();
             StatusText = "Export cancelled; no file was written.";
         }
         catch (Exception ex)
         {
+            figures?.DeleteFolder();
             var lost = ex is DoorsException { Kind: DoorsErrorKind.ConnectionLost };
             if (lost)
             {

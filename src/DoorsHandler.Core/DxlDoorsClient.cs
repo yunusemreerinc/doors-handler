@@ -9,6 +9,7 @@ public sealed class DxlDoorsClient : IDoorsClient
     public static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromMinutes(2);
 
     private readonly IDxlExecutor _executor;
+    private FigureApiSupport? _figureSupport;
     private bool _disposed;
 
     public DxlDoorsClient(IDxlExecutor executor, TimeSpan? connectTimeout = null)
@@ -94,6 +95,42 @@ public sealed class DxlDoorsClient : IDoorsClient
         }
 
         return DxlResultParser.ParseModuleContent(raw);
+    }
+
+    public async Task<DoorsFigureExport> ExportFiguresAsync(string moduleFullName, string directory, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!IsConnected)
+        {
+            throw new InvalidOperationException("Connect to DOORS first.");
+        }
+
+        // Which DXL figure functions exist differs between DOORS versions; ask once per connection.
+        _figureSupport ??= DxlResultParser.ParseFigureProbe(await RunAsync(FigureScripts.Probe(), cancellationToken).ConfigureAwait(false));
+        if (!_figureSupport.Any)
+        {
+            throw new DoorsException(DoorsErrorKind.FiguresNotSupported,
+                "None of the DXL functions for saving figures compiled in this DOORS client. DOORS reported:"
+                + Environment.NewLine + _figureSupport.Details);
+        }
+
+        var raw = await RunAsync(FigureScripts.ExportFigures(moduleFullName, directory, _figureSupport), cancellationToken)
+            .ConfigureAwait(false);
+        return DxlResultParser.ParseFigures(raw);
+    }
+
+    /// <summary>Runs a script without a timeout (the user can cancel); marks the client disconnected if DOORS went away.</summary>
+    private async Task<string> RunAsync(string dxl, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _executor.ExecuteAsync(dxl, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DoorsException ex) when (ex.Kind == DoorsErrorKind.ConnectionLost)
+        {
+            IsConnected = false;
+            throw;
+        }
     }
 
     public void Dispose()

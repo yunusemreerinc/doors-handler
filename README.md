@@ -62,8 +62,9 @@ In Visual Studio, open `DoorsHandler.sln` and set **DoorsHandler.Desktop** as th
 ## JSON export
 
 1. Select one or more **formal** modules in the list (Ctrl for individual rows, Shift for a range, Ctrl+A for all).
-2. Click **Export selected modules to JSON…** (also in the right-click menu) and choose a file name.
-3. Modules are read one by one; the status bar shows which module is being read, and *Cancel* stops the export (no file is written if you cancel).
+2. Leave **Include figures** ticked to also save the modules' figures (see *Figures* below), or untick it for text only. The choice is remembered.
+3. Click **Export selected modules to JSON…** (also in the right-click menu) and choose a file name.
+4. Modules are read one by one; the status bar shows which module is being read, and *Cancel* stops the export (no file is written if you cancel).
 
 Behaviour:
 
@@ -82,6 +83,7 @@ File format (UTF-8, non-ASCII characters written as-is):
   "database": "ProdDB",
   "exportedBy": "jdoe",
   "doorsVersion": "9.7.2.3",
+  "figuresFolder": "export_figures",
   "modules": [
     {
       "name": "Software Requirements",
@@ -103,7 +105,10 @@ File format (UTF-8, non-ASCII characters written as-is):
           "heading": "", "text": "The system shall be ready within 2 seconds of start-up.",
           "createdBy": "jdoe", "createdOn": "01.10.2026",
           "lastModifiedBy": "amy", "lastModifiedOn": "07.11.2026",
-          "attributes": { "Priority": "High" }
+          "attributes": { "Priority": "High" },
+          "figures": [
+            { "kind": "ole", "index": 1, "file": "export_figures/Software Requirements/2_1.png" }
+          ]
         }
       ]
     },
@@ -114,7 +119,31 @@ File format (UTF-8, non-ASCII characters written as-is):
 
 - `level` and `parentAbsoluteNumber` let you rebuild the module tree (top-level objects have no `parentAbsoluteNumber`).
 - `attributes` holds the module's **user-defined** object attributes under their DOORS names; system attributes appear only as the fields above.
-- `text` is plain text (rich-text formatting and OLE objects are not included). Dates are in the format DOORS displays.
+- `text` is plain text (rich-text formatting is not included; embedded pictures are exported as figures, see below). Dates are in the format DOORS displays.
+
+### Figures
+
+With **Include figures** ticked, the export also saves each module's figures as PNG files:
+
+- **Embedded OLE objects** in the object text (pasted images, Visio or Word drawings, …) are saved as `<absolute number>_<n>.png`, numbered in the order they appear in the object.
+- **DOORS picture objects** are saved as `<absolute number>_picture.png`.
+
+They go into a folder next to the JSON file named after it, with one sub-folder per module:
+
+```
+export.json
+export_figures/
+  Software Requirements/
+    2_1.png
+    15_picture.png
+```
+
+In the JSON, `figuresFolder` names that folder, and each object with figures lists them under `figures` with paths relative to the JSON file. Objects without figures have no `figures` field.
+
+- The folder is replaced when you export to the same JSON file again. A folder with that name that this app didn't create is never touched; a numbered name such as `export_figures (2)` is used instead.
+- If no figure is saved, or the export is cancelled or fails, the folder is removed again.
+- A figure that can't be saved doesn't stop the export; it is listed under warnings and in the module's `warnings` in the JSON.
+- The DXL functions for saving pictures differ between DOORS versions. Before exporting figures, the app asks DOORS which of the functions it knows compile, without running anything, and uses those. If none work, the text is still exported and a warning lists DOORS' messages. Send those to your support team, so figure export can be adapted to your DOORS version.
 
 ## How it works
 

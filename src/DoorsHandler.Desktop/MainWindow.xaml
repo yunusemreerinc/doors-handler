@@ -84,6 +84,8 @@
                       ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}" />
             <Button DockPanel.Dock="Right" Content="{Binding ExportJsonText}" Command="{Binding ExportJsonCommand}"
                     ToolTip="Reads every object (heading, text, attributes) of the selected formal modules from DOORS and writes them to one JSON file. Use Ctrl or Shift to select several modules." />
+            <CheckBox DockPanel.Dock="Right" Content="Include figures" IsChecked="{Binding IncludeFigures}"
+                      ToolTip="Also save embedded pictures and diagrams as PNG files in a folder next to the JSON file." />
             <Button DockPanel.Dock="Right" Content="Export list to CSV…" Command="{Binding ExportCommand}" />
             <Grid Margin="0">
                 <TextBox Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}" />

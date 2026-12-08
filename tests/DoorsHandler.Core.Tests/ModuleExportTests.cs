@@ -98,6 +98,9 @@ public class ModuleJsonExporterTests
             return Task.FromResult(read(moduleFullName));
         }
 
+        public Task<DoorsFigureExport> ExportFiguresAsync(string moduleFullName, string directory, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public void Dispose() { }
     }
 

@@ -88,3 +88,13 @@ public sealed record DoorsModuleContent(
     IReadOnlyList<DoorsAttributeDefinition> AttributeDefinitions,
     IReadOnlyList<DoorsObject> Objects,
     IReadOnlyList<string> Warnings);
+
+/// <summary>A figure DOORS saved as an image file.</summary>
+/// <param name="AbsoluteNumber">The object the figure belongs to.</param>
+/// <param name="Index">1-based position among the object's OLE objects; 0 for a picture object.</param>
+/// <param name="Kind"><c>ole</c> (embedded OLE object) or <c>picture</c> (DOORS picture object).</param>
+/// <param name="FileName">File name inside the directory the figures were saved to.</param>
+public sealed record DoorsFigure(int AbsoluteNumber, int Index, string Kind, string FileName);
+
+/// <summary>Figures saved for one module, plus problems with single figures.</summary>
+public sealed record DoorsFigureExport(IReadOnlyList<DoorsFigure> Figures, IReadOnlyList<string> Warnings);

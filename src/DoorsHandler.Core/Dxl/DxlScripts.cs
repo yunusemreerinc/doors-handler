@@ -21,9 +21,16 @@ namespace DoorsHandler.Core.Dxl;
 /// </remarks>
 public static class DxlScripts
 {
-    // Helpers shared by all scripts. Names are prefixed with "dh" to avoid clashing
-    // with DXL built-ins or user-defined globals in the DOORS session.
+    // Start of every script. Names are prefixed with "dh" to avoid clashing with DXL built-ins
+    // or user-defined globals in the DOORS session.
+    //
+    // "pragma runLim, 0" switches off DOORS' DXL execution-cycle limit for the script. Without it,
+    // long listings and large module exports keep stopping at DOORS' "execution time" prompt
+    // (Continue / Double time / Halt). These scripts only walk folders and module objects and
+    // always finish, so the limit only gets in the way. Pragmas must come first in the script.
     internal const string Prelude = """
+        pragma runLim, 0
+
         Buffer dhOut = create
 
         string dhEsc(string s) {

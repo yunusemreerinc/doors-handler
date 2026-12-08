@@ -56,6 +56,23 @@ public class DxlScriptsTests
     }
 
     [Fact]
+    public void EveryScript_DisablesTheExecutionTimeLimitFirst()
+    {
+        var support = new FigureApiSupport(OleFigureApi.ExportPicturePng, true, "");
+        var scripts = new[]
+        {
+            DxlScripts.SessionInfo(),
+            DxlScripts.ListItems("/", true),
+            DxlScripts.ReadModule("/P/SRS"),
+            FigureScripts.Probe(),
+            FigureScripts.ExportFigures("/P/SRS", @"C:\out", support),
+        };
+
+        // Otherwise DOORS interrupts long runs with its "Continue / Double time / Halt" prompt.
+        Assert.All(scripts, s => Assert.StartsWith("pragma runLim, 0\n", s));
+    }
+
+    [Fact]
     public void Scripts_AreAscii_SoTheyWorkWithAnyDoorsCodePage()
     {
         foreach (var script in new[] { DxlScripts.SessionInfo(), DxlScripts.ListItems("/", true), DxlScripts.ReadModule("/P/SRS") })

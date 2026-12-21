@@ -29,6 +29,29 @@ public interface IDoorsClient : IDisposable
     Task<DoorsFigureExport> ExportFiguresAsync(string moduleFullName, string directory, CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Optional capability of an <see cref="IDxlExecutor"/> that talks to a DOORS client on this computer.
+/// It lets <see cref="DxlDoorsClient.ConnectAsync"/> wait for a DOORS that Windows has started but that
+/// doesn't accept connections yet (typically until the user has logged in) without starting another one.
+/// </summary>
+public interface IDoorsStartupControl
+{
+    /// <summary>
+    /// When false, the executor may only connect to a DOORS that is already running and registered as
+    /// such; it never starts DOORS. True by default.
+    /// </summary>
+    bool AllowStartingDoors { get; set; }
+
+    /// <summary>Number of DOORS client processes running in this Windows session.</summary>
+    int CountRunningClients();
+
+    /// <summary>
+    /// True when a running DOORS client shows a main application window, as it does once the user has
+    /// logged in, and not only a login or splash dialog.
+    /// </summary>
+    bool ClientShowsMainWindow();
+}
+
 /// <summary>Runs a DXL script inside DOORS and returns the string the script passed to <c>oleSetResult</c>.</summary>
 public interface IDxlExecutor : IDisposable
 {

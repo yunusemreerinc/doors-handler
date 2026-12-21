@@ -37,6 +37,9 @@ public enum DoorsErrorKind
 
     /// <summary>The DOORS client has none of the DXL functions used to save figures as images.</summary>
     FiguresNotSupported,
+
+    /// <summary>While waiting for the user to log in, connecting started a second DOORS client.</summary>
+    SecondDoorsStarted,
 }
 
 /// <summary>Maps COM HRESULTs returned by the DOORS automation server to <see cref="DoorsErrorKind"/>.</summary>
@@ -119,7 +122,7 @@ public sealed record DoorsErrorReport(
             "DOORS did not respond in time. Its login window may be waiting behind other windows.",
             "Find the DOORS window on the taskbar and log in, then click \"Retry\"."),
         DoorsErrorKind.ConnectionLost => (
-            "The DOORS client was closed or crashed after the connection was made.",
+            "The DOORS client was closed or crashed.",
             "Restart DOORS and log in, then click \"Retry\"."),
         DoorsErrorKind.ScriptFailed => (
             "DOORS could not run the command or returned an unexpected response. A DXL error window may have opened in DOORS.",
@@ -130,6 +133,9 @@ public sealed record DoorsErrorReport(
         DoorsErrorKind.ModuleNotAccessible => (
             "The module could not be opened.",
             "Check that the module still exists and that you have read access. Someone may have locked it exclusively; refresh the list and try again."),
+        DoorsErrorKind.SecondDoorsStarted => (
+            "Connecting to the DOORS you logged in to started a second DOORS instead.",
+            "Close the extra DOORS window (keep the one you logged in to), then click \"Retry\"."),
         DoorsErrorKind.FiguresNotSupported => (
             "This DOORS version doesn't support the DXL functions used to save figures as images.",
             "Untick \"Include figures\" to export the text without figures. Use \"Copy details\" to send the DOORS messages in the technical details to your support team, so figure export can be adapted to your DOORS version."),

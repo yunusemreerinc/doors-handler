@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using DoorsHandler.Core.Export;
 
 namespace DoorsHandler.Desktop.Theming;
 
@@ -19,8 +20,14 @@ public sealed class AppSettings
     /// </summary>
     public AppTheme Theme { get; set; } = AppTheme.Dark;
 
-    /// <summary>Whether the JSON export also saves the modules' figures as image files.</summary>
+    /// <summary>Whether the module export also saves the modules' figures as image files.</summary>
     public bool IncludeFigures { get; set; } = true;
+
+    /// <summary>The file format of the last module export, offered first next time.</summary>
+    public ModuleExportFormat ExportFormat { get; set; } = ModuleExportFormat.Json;
+
+    /// <summary>The quality rules file last loaded; empty for the built-in rules.</summary>
+    public string QualityRulesPath { get; set; } = string.Empty;
 
     /// <summary>
     /// Whether DOORS limits how long the app's DXL scripts may run. Off by default: DOORS then never

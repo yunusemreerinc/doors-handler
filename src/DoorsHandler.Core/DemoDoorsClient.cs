@@ -83,7 +83,7 @@ public sealed class DemoDoorsClient : IDoorsClient
             {
                 var n = ++number;
                 objects.Add(DemoObject(prefix, n, 2, headingNo, string.Empty,
-                    $"The system shall perform function {section}.{req} within 100 ms.",
+                    DemoText(section, req),
                     definitions,
                     req % 3 == 0 ? "Low" : "High",
                     req % 2 == 0 ? "Approved" : "Draft",
@@ -93,6 +93,15 @@ public sealed class DemoDoorsClient : IDoorsClient
 
         return new DoorsModuleContent(module.Name, module.FullName, module.Description, definitions, objects, []);
     }
+
+    /// <summary>Requirement text, with a few typical review findings for the quality check to show.</summary>
+    private static string DemoText(int section, int req) => (section, req) switch
+    {
+        (1, 3) => "The system shall store every measurement and shall send it to the server.",
+        (2, 2) => "The system should log errors where appropriate.",
+        (3, 4) => "Response time: TBD",
+        _ => $"The system shall perform function {section}.{req} within 100 ms.",
+    };
 
     private static DoorsObject DemoObject(
         string prefix, int number, int level, int? parent, string heading, string text,

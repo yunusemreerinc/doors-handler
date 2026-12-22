@@ -27,6 +27,16 @@ public interface IDoorsClient : IDisposable
     /// the DOORS client has none of the DXL functions needed.
     /// </summary>
     Task<DoorsFigureExport> ExportFiguresAsync(string moduleFullName, string directory, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads the outgoing and incoming links of every object of the formal module at
+    /// <paramref name="moduleFullName"/>. With <paramref name="openLinkedModules"/>, linked modules are
+    /// opened read-only to read the objects at the other end (and closed again); otherwise those objects
+    /// are only known by module and number, and incoming links only by their source module unless that
+    /// module is already open. Throws a <see cref="DoorsException"/> with
+    /// <see cref="DoorsErrorKind.LinksNotSupported"/> when the DOORS client has none of the DXL functions needed.
+    /// </summary>
+    Task<DoorsModuleLinks> ReadLinksAsync(string moduleFullName, bool openLinkedModules, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

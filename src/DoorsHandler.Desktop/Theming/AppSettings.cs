@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DoorsHandler.Core.Export;
+using DoorsHandler.Core.Traceability;
 
 namespace DoorsHandler.Desktop.Theming;
 
@@ -23,8 +24,16 @@ public sealed class AppSettings
     /// <summary>Whether the module export also saves the modules' figures as image files.</summary>
     public bool IncludeFigures { get; set; } = true;
 
+    /// <summary>Whether the module export also reads the objects' links.</summary>
+    public bool IncludeLinks { get; set; }
+
     /// <summary>The file format of the last module export, offered first next time.</summary>
     public ModuleExportFormat ExportFormat { get; set; } = ModuleExportFormat.Json;
+
+    /// <summary>The traceability coverage rule last used.</summary>
+    public CoverageDirection CoverageDirection { get; set; } = CoverageDirection.Outgoing;
+
+    public CoverageScope CoverageScope { get; set; } = CoverageScope.Requirements;
 
     /// <summary>The quality rules file last loaded; empty for the built-in rules.</summary>
     public string QualityRulesPath { get; set; } = string.Empty;

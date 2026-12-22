@@ -99,10 +99,14 @@
             <TextBlock DockPanel.Dock="Left" Text="Show:" Style="{StaticResource BarLabel}" />
             <ComboBox DockPanel.Dock="Left" Width="190"
                       ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}" />
+            <Button DockPanel.Dock="Right" Content="{Binding TraceabilityText}" Command="{Binding TraceabilityCommand}"
+                    ToolTip="Reads the selected formal modules and their links from DOORS and shows which requirements are covered by links (e.g. derived from a system requirement, verified by a test). Linked modules are opened read-only. Use Ctrl or Shift to select several modules." />
             <Button DockPanel.Dock="Right" Content="{Binding CheckQualityText}" Command="{Binding CheckQualityCommand}"
                     ToolTip="Reads the selected formal modules from DOORS and checks every object against quality rules (missing content, vague wording such as TBD or should, or the rules in your own rules file). Use Ctrl or Shift to select several modules." />
             <Button DockPanel.Dock="Right" Content="{Binding ExportModulesText}" Command="{Binding ExportModulesCommand}"
                     ToolTip="Reads every object (heading, text, attributes) of the selected formal modules from DOORS and saves them as one JSON file, Excel workbook or HTML report; choose the file type when saving. Use Ctrl or Shift to select several modules." />
+            <CheckBox DockPanel.Dock="Right" Content="Include links" IsChecked="{Binding IncludeLinks}"
+                      ToolTip="Also export each object's outgoing and incoming links, with the identifier and text of the object at the other end (linked modules are opened read-only)." />
             <CheckBox DockPanel.Dock="Right" Content="Include figures" IsChecked="{Binding IncludeFigures}"
                       ToolTip="Also save embedded pictures and diagrams as PNG files in a folder next to the exported file." />
             <Button DockPanel.Dock="Right" Content="Export list to CSV…" Command="{Binding ExportCommand}" />
@@ -143,6 +147,7 @@
                         <Separator />
                         <MenuItem Header="{Binding ExportModulesText}" Command="{Binding ExportModulesCommand}" />
                         <MenuItem Header="{Binding CheckQualityText}" Command="{Binding CheckQualityCommand}" />
+                        <MenuItem Header="{Binding TraceabilityText}" Command="{Binding TraceabilityCommand}" />
                     </ContextMenu>
                 </DataGrid.ContextMenu>
                 <DataGrid.Columns>

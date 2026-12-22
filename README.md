@@ -12,6 +12,7 @@ A Windows desktop app (WPF, .NET 8) that connects to the IBM DOORS (Classic, 9.x
 - Double-click a folder or project to open it, or a module to copy its full path; `↑` goes up one folder.
 - **Export the contents of selected modules** as one **JSON** file, **Excel** workbook or **HTML** report: select one or more formal modules with Ctrl/Shift; each module is opened read-only in DOORS and all its objects (heading, text, level, parent, created/modified info and user-defined attributes) are exported, optionally with their figures. See below.
 - **Quality check**: checks every object of the selected modules against quality rules (missing content, vague wording such as *TBD* or *should*, several requirements in one object, or your own rules from a rules file) and lists the findings, which you can save as Excel or CSV. See below.
+- **Traceability**: reads the links of the selected modules and shows which requirements are covered (for example derived from a system requirement, or verified by a test case), with the coverage per module; the report can be saved as Excel or CSV. Module exports can include each object's links too. See below.
 - Export the visible list as CSV (UTF-8 with BOM so Excel shows non-ASCII characters correctly; the column separator follows the Windows list separator, so Excel splits the columns).
 - Folders you have no access to don't stop the scan; they are reported as warnings.
 - If connecting or listing fails, an error banner explains **what happened**, **why** and **what to do**, with *Retry*, *Copy details* (to send to your support team) and technical details (HRESULT, privileges, architecture).
@@ -157,6 +158,32 @@ In the JSON, `figuresFolder` names that folder, and each object with figures lis
 - A figure that can't be saved doesn't stop the export; it is listed under warnings and in the module's `warnings` in the JSON.
 - The DXL functions for saving pictures differ between DOORS versions. Before exporting figures, the app asks DOORS which of the functions it knows compile, without running anything, and uses those. If none work, the text is still exported and a warning lists DOORS' messages. Send those to your support team, so figure export can be adapted to your DOORS version.
 
+> **Note:** the link-reading DXL (export *Include links* and *Traceability*) has not yet been tried against a real DOORS client. Like figure export, it first asks DOORS which link functions compile and uses only those; if a module's links can't be read, the module is still exported and a warning says why. Please report any such warning.
+
+### Links
+
+With **Include links** ticked (remembered between runs), the export also reads each object's links:
+
+- **Outgoing** links (from the object) with their link module, and **incoming** links (to the object).
+- For the object at the other end: its module, absolute number, identifier, and heading or the start of its text.
+
+To read the objects at the other end, linked modules are opened **read-only and hidden**, then closed again (modules that were already open stay open). At most 64 linked modules are opened per module; links into further modules are exported with the module and absolute number only, and a warning says so. DOORS only knows where an incoming link comes from while its source module is open, so for an incoming link from a module that couldn't be opened only that module is known.
+
+In the JSON, each object with links lists them under `links` (`direction` is `out` or `in`; `absoluteNumber`, `identifier` and `text` are left out when unknown). The Excel workbook gets a **Links** sheet, and the HTML report lists the links under each object (→ outgoing, ← incoming).
+
+## Traceability
+
+1. Select one or more formal modules and click **Traceability…** (also in the right-click menu).
+2. The modules and their links are read from DOORS (read-only; linked modules are opened read-only as described under *Links*).
+3. The window shows the coverage per module and the objects that are **not covered**. Change the rule at the top without reading DOORS again:
+   - **Requirements (objects with text)** or **All objects** (headings without text are not requirements).
+   - **At least N** links.
+   - **Outgoing**, **incoming** or **either** direction: outgoing for "every software requirement is derived from a system requirement", incoming for "every system requirement is verified by a test".
+   - **To/from** any module or one module, e.g. only links from the test cases module.
+4. Show *Not covered*, *Covered* or *All checked objects*, or search. **Save report…** saves an Excel workbook (coverage per module, every checked object, the rule used) or a CSV file of the objects.
+
+The same object linked twice (for example through two link modules) counts once. The direction and scope you choose are remembered.
+
 ## Quality check
 
 1. Select one or more formal modules and click **Check quality…** (also in the right-click menu).
@@ -225,13 +252,17 @@ src/
     ModuleJsonExporter.cs     Reads module contents and writes JSON
     Export/                   Excel (ModuleExcelExporter) and HTML (ModuleHtmlExporter) export
     Quality/                  Quality rules, rules files, checker and report writer
+    Dxl/LinkScripts.cs        DXL that reads links (probes which link functions compile first)
+    Traceability/             Link coverage analysis and report writer
   DoorsHandler.Desktop/     WPF app
     Doors/ComDxlExecutor.cs   DOORS COM bridge (DOORS.Application)
     Doors/StaWorker.cs        Separate STA thread for COM calls
     ViewModels/MainViewModel.cs
     ViewModels/QualityViewModel.cs
+    ViewModels/TraceabilityViewModel.cs
     MainWindow.xaml
     QualityWindow.xaml        Quality check results
+    TraceabilityWindow.xaml   Traceability coverage
     Themes/                   Light.xaml / Dark.xaml colour palettes, Controls.xaml control styles
     Theming/ThemeManager.cs   Theme switching, following the Windows setting, dark title bar
 tests/

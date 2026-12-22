@@ -105,6 +105,70 @@ public static class DxlResultParser
         return new FigureApiSupport(ole, Supported(FigureScripts.ProbePicture), details);
     }
 
+    /// <summary>
+    /// Parses the result of <see cref="LinkScripts.Probe"/>: the first compiling variant of each
+    /// link function.
+    /// </summary>
+    public static LinkApiSupport ParseLinkProbe(string? raw)
+    {
+        var results = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var fields in ReadLines(raw))
+        {
+            if (fields[0] == "P") results[Field(fields, 1)] = Field(fields, 2);
+        }
+
+        bool Supported(string key) => results.TryGetValue(key, out var messages) && CompiledCleanly(messages);
+        string? First((string Key, string Code)[] variants) => variants.FirstOrDefault(v => Supported(v.Key)).Code;
+
+        var target = First(LinkScripts.TargetVariants);
+        var source = First(LinkScripts.SourceVariants);
+        var linkModule = First(LinkScripts.LinkModuleVariants);
+        var details = string.Join(Environment.NewLine, results
+            .Where(r => !CompiledCleanly(r.Value))
+            .Select(r => $"{r.Key}: {r.Value.Trim()}"));
+        return new LinkApiSupport(target, source,
+            linkModule ?? LinkScripts.NoLinkModule,
+            Supported(LinkScripts.SourceModulesKey), details);
+    }
+
+    /// <summary>Parses the result of <see cref="LinkScripts.ReadLinks"/>.</summary>
+    public static DoorsModuleLinks ParseLinks(string? raw)
+    {
+        string? fullName = null;
+        var links = new List<DoorsLink>();
+        var warnings = new List<string>();
+        foreach (var fields in ReadLines(raw))
+        {
+            switch (fields[0])
+            {
+                case "M":
+                    fullName = Field(fields, 1);
+                    break;
+                case "L":
+                    var otherAbs = Field(fields, 5).Trim();
+                    links.Add(new DoorsLink(
+                        Field(fields, 1) == "in" ? DoorsLinkDirection.Incoming : DoorsLinkDirection.Outgoing,
+                        Int(Field(fields, 2)),
+                        Field(fields, 3),
+                        Field(fields, 4),
+                        otherAbs.Length == 0 ? null : Int(otherAbs),
+                        Field(fields, 6),
+                        Field(fields, 7)));
+                    break;
+                case "W":
+                    warnings.Add(DescribeWarning(Field(fields, 1), Field(fields, 2)));
+                    break;
+            }
+        }
+
+        if (fullName is null)
+        {
+            throw new DoorsException(DoorsErrorKind.ScriptFailed, "DOORS did not return module information.");
+        }
+
+        return new DoorsModuleLinks(fullName, links, warnings);
+    }
+
     /// <summary><c>checkDXL</c> returns nothing, or only warnings (<c>-W-</c>), for code that compiles.</summary>
     private static bool CompiledCleanly(string messages) =>
         string.IsNullOrWhiteSpace(messages) || (messages.Contains("-W-") && !messages.Contains("-E-"));
@@ -222,6 +286,7 @@ public static class DxlResultParser
         "FOLDER_INACCESSIBLE" => $"Could not read the contents of '{detail}' (you may not have access).",
         "DXL" => $"DOORS warning: {detail.Trim()}",
         "FIGURE_FAILED" => $"A figure in object {detail.Trim()} could not be saved.",
+        "LINKED_MODULE_LIMIT" => $"Linked module '{detail}' was not opened (at most {LinkScripts.DefaultMaxLinkedModules} linked modules are opened per module), so its objects are shown without identifier or text.",
         _ => string.IsNullOrEmpty(detail) ? code : $"{code}: {detail}",
     };
 

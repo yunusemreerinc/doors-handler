@@ -9,6 +9,7 @@ using DoorsHandler.Core;
 using DoorsHandler.Core.Dxl;
 using DoorsHandler.Core.Export;
 using DoorsHandler.Core.Quality;
+using DoorsHandler.Core.Traceability;
 using DoorsHandler.Desktop.Doors;
 using DoorsHandler.Desktop.Mvvm;
 using DoorsHandler.Desktop.Theming;
@@ -106,6 +107,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             () => IsConnected && !IsBusy && SelectedFormalModules.Count > 0);
         CheckQualityCommand = new AsyncRelayCommand(CheckQualityAsync,
             () => IsConnected && !IsBusy && SelectedFormalModules.Count > 0);
+        TraceabilityCommand = new AsyncRelayCommand(CheckTraceabilityAsync,
+            () => IsConnected && !IsBusy && SelectedFormalModules.Count > 0);
         RetryCommand = new AsyncRelayCommand(RetryAsync, () => Error is not null && !IsBusy);
         CopyErrorCommand = new RelayCommand(_ => CopyError(), _ => Error is not null);
         DismissErrorCommand = new RelayCommand(_ => Error = null, _ => Error is not null);
@@ -154,6 +157,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Whether the module export also reads links (remembered for the next start).</summary>
+    public bool IncludeLinks
+    {
+        get => _settings.IncludeLinks;
+        set
+        {
+            if (_settings.IncludeLinks == value) return;
+            _settings.IncludeLinks = value;
+            _settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
     public Option<AppTheme> SelectedTheme
     {
         get => _selectedTheme;
@@ -176,6 +192,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand GoUpCommand { get; }
     public ICommand ExportModulesCommand { get; }
     public ICommand CheckQualityCommand { get; }
+    public ICommand TraceabilityCommand { get; }
     public ICommand RetryCommand { get; }
     public ICommand CopyErrorCommand { get; }
     public ICommand DismissErrorCommand { get; }
@@ -277,6 +294,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(SelectedFormalModules));
             OnPropertyChanged(nameof(ExportModulesText));
             OnPropertyChanged(nameof(CheckQualityText));
+            OnPropertyChanged(nameof(TraceabilityText));
         }
     }
 
@@ -293,6 +311,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         0 or 1 => "Check quality…",
         var n => $"Check quality of {n} modules…",
+    };
+
+    public string TraceabilityText => SelectedFormalModules.Count switch
+    {
+        0 or 1 => "Traceability…",
+        var n => $"Traceability of {n} modules…",
     };
 
     // Cached in RefreshView(): command CanExecute checks read it very often.
@@ -457,7 +481,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _operationCts = new CancellationTokenSource();
         var progress = new Progress<ModuleExportProgress>(p => StatusText = p.Figures
             ? $"Saving figures of module {p.Index} of {p.Total}: {p.ModuleFullName}…"
-            : $"Reading module {p.Index} of {p.Total}: {p.ModuleFullName}…");
+            : p.Links
+                ? $"Reading links of module {p.Index} of {p.Total}: {p.ModuleFullName}…"
+                : $"Reading module {p.Index} of {p.Total}: {p.ModuleFullName}…");
         FigureExportOptions? figures = null;
         try
         {
@@ -467,7 +493,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 figures = FigureExportOptions.ForJsonFile(path, FigureConverter.ToPng);
             }
 
-            var results = await ModuleJsonExporter.ReadModulesAsync(_client, modules, progress, _operationCts.Token, figures);
+            var results = await ModuleJsonExporter.ReadModulesAsync(_client, modules, progress, _operationCts.Token, figures,
+                includeLinks: IncludeLinks);
             var failed = results.Where(r => !r.Succeeded).ToList();
 
             if (failed.Count == results.Count)
@@ -493,13 +520,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             foreach (var f in failed) Warnings.Add($"'{f.Module.FullName}' could not be exported: {f.Error!.Message}");
             foreach (var r in results.Where(r => r.Succeeded))
             {
-                foreach (var w in r.Content!.Warnings.Concat(r.FigureWarnings)) Warnings.Add($"'{r.Module.FullName}': {w}");
+                foreach (var w in r.Content!.Warnings.Concat(r.FigureWarnings).Concat(r.LinkWarnings)) Warnings.Add($"'{r.Module.FullName}': {w}");
             }
 
             RefreshView();
 
             var objects = results.Sum(r => r.Content?.Objects.Count ?? 0);
             var counts = figures is null ? $"{objects} objects" : $"{objects} objects, {figureCount} figures";
+            if (IncludeLinks) counts += $", {results.Sum(r => r.Links?.Count ?? 0)} links";
             var summary = $"Exported {results.Count - failed.Count} module(s) ({counts}) to {path}";
             if (figureCount > 0) summary += $" · figures in the '{figures!.RelativeRoot}' folder";
             if (failed.Count > 0) summary += $" · {failed.Count} module(s) could not be exported (see warnings)";
@@ -585,6 +613,83 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
 
             ReportError(lost ? "Connection to DOORS lost" : "Could not check the modules", ex, retry: CheckQualityAsync);
+        }
+        finally
+        {
+            _operationCts.Dispose();
+            _operationCts = null;
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Reads the selected formal modules and their links from DOORS (opening linked modules
+    /// read-only) and shows which objects are covered by links; the coverage rule can be changed in
+    /// the window without reading DOORS again.
+    /// </summary>
+    private async Task CheckTraceabilityAsync()
+    {
+        var modules = SelectedFormalModules.ToList();
+        if (modules.Count == 0 || _client is null) return;
+
+        IsBusy = true;
+        Error = null;
+        _operationCts = new CancellationTokenSource();
+        var progress = new Progress<ModuleExportProgress>(p => StatusText = p.Links
+            ? $"Reading links of module {p.Index} of {p.Total}: {p.ModuleFullName}…"
+            : $"Reading module {p.Index} of {p.Total} for the traceability check: {p.ModuleFullName}…");
+        try
+        {
+            var results = await ModuleJsonExporter.ReadModulesAsync(_client, modules, progress, _operationCts.Token,
+                includeLinks: true);
+            var failed = results.Where(r => !r.Succeeded).ToList();
+            var withoutLinks = results.Where(r => r.Succeeded && r.Links is null).ToList();
+            if (failed.Count == results.Count)
+            {
+                ReportError(results.Count == 1 ? "Could not read the module" : "Could not read the modules",
+                    failed[0].Error!, retry: CheckTraceabilityAsync);
+                return;
+            }
+
+            Warnings.Clear();
+            foreach (var f in failed) Warnings.Add($"'{f.Module.FullName}' could not be read for the traceability check: {f.Error!.Message}");
+            foreach (var r in results.Where(r => r.Succeeded))
+            {
+                foreach (var w in r.LinkWarnings) Warnings.Add($"'{r.Module.FullName}': {w}");
+            }
+
+            RefreshView();
+
+            var usable = results.Where(r => r.Succeeded && r.Links is not null)
+                .Select(r => (r.Content!, new DoorsModuleLinks(r.Content!.FullName, r.Links!, r.LinkWarnings)))
+                .ToList();
+            if (usable.Count == 0)
+            {
+                StatusText = "Traceability: no links could be read (see warnings).";
+                return;
+            }
+
+            var window = new TraceabilityWindow(new TraceabilityViewModel(usable, _settings))
+            {
+                Owner = Application.Current.MainWindow,
+            };
+            window.Show();
+            StatusText = $"Traceability: {window.ViewModel.Report.Summary}"
+                + (failed.Count + withoutLinks.Count > 0 ? $" · {failed.Count + withoutLinks.Count} module(s) left out (see warnings)" : string.Empty);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "Traceability check cancelled.";
+        }
+        catch (Exception ex)
+        {
+            var lost = ex is DoorsException { Kind: DoorsErrorKind.ConnectionLost };
+            if (lost)
+            {
+                Disconnect();
+            }
+
+            ReportError(lost ? "Connection to DOORS lost" : "Could not check traceability", ex, retry: CheckTraceabilityAsync);
         }
         finally
         {

@@ -40,6 +40,9 @@ public enum DoorsErrorKind
 
     /// <summary>While waiting for the user to log in, connecting started a second DOORS client.</summary>
     SecondDoorsStarted,
+
+    /// <summary>The DOORS client has none of the DXL functions used to read links.</summary>
+    LinksNotSupported,
 }
 
 /// <summary>Maps COM HRESULTs returned by the DOORS automation server to <see cref="DoorsErrorKind"/>.</summary>
@@ -136,6 +139,9 @@ public sealed record DoorsErrorReport(
         DoorsErrorKind.SecondDoorsStarted => (
             "Connecting to the DOORS you logged in to started a second DOORS instead.",
             "Close the extra DOORS window (keep the one you logged in to), then click \"Retry\"."),
+        DoorsErrorKind.LinksNotSupported => (
+            "This DOORS version doesn't support the DXL functions used to read links.",
+            "Untick \"Include links\" to export without links. Use \"Copy details\" to send the DOORS messages in the technical details to your support team, so link reading can be adapted to your DOORS version."),
         DoorsErrorKind.FiguresNotSupported => (
             "This DOORS version doesn't support the DXL functions used to save figures as images.",
             "Untick \"Include figures\" to export the text without figures. Use \"Copy details\" to send the DOORS messages in the technical details to your support team, so figure export can be adapted to your DOORS version."),

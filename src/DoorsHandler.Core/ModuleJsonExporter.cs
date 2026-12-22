@@ -9,7 +9,7 @@ namespace DoorsHandler.Core;
 /// Progress of a multi-module export: module <see cref="Index"/> (1-based) of <see cref="Total"/>,
 /// either reading its objects or (when <see cref="Figures"/> is set) saving its figures.
 /// </summary>
-public sealed record ModuleExportProgress(int Index, int Total, string ModuleFullName, bool Figures = false);
+public sealed record ModuleExportProgress(int Index, int Total, string ModuleFullName, bool Figures = false, bool Links = false);
 
 /// <summary>A figure saved during the export.</summary>
 /// <param name="AbsoluteNumber">The object the figure belongs to.</param>
@@ -28,6 +28,12 @@ public sealed record ModuleExportResult(DoorsItem Module, DoorsModuleContent? Co
 
     /// <summary>Problems with this module's figures; the module's objects are exported regardless.</summary>
     public IReadOnlyList<string> FigureWarnings { get; init; } = [];
+
+    /// <summary>The links of this module's objects; null when links were not read.</summary>
+    public IReadOnlyList<DoorsLink>? Links { get; init; }
+
+    /// <summary>Problems reading this module's links; the module's objects are exported regardless.</summary>
+    public IReadOnlyList<string> LinkWarnings { get; init; } = [];
 }
 
 /// <summary>
@@ -142,19 +148,22 @@ public static class ModuleJsonExporter
 
     /// <summary>
     /// Reads each formal module in <paramref name="modules"/> and, when <paramref name="figures"/> is
-    /// given, saves its figures. A module that cannot be read is recorded with its error and the export
-    /// continues; figure problems only add warnings. Cancellation and a lost DOORS connection stop the
-    /// whole export.
+    /// given, saves its figures; with <paramref name="includeLinks"/> also reads its links (opening
+    /// linked modules read-only). A module that cannot be read is recorded with its error and the export
+    /// continues; figure and link problems only add warnings. Cancellation and a lost DOORS connection
+    /// stop the whole export.
     /// </summary>
     public static async Task<IReadOnlyList<ModuleExportResult>> ReadModulesAsync(
         IDoorsClient client,
         IReadOnlyList<DoorsItem> modules,
         IProgress<ModuleExportProgress>? progress = null,
         CancellationToken cancellationToken = default,
-        FigureExportOptions? figures = null)
+        FigureExportOptions? figures = null,
+        bool includeLinks = false)
     {
         var results = new List<ModuleExportResult>(modules.Count);
         var figuresSupported = figures is not null;
+        var linksSupported = includeLinks;
         for (var i = 0; i < modules.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -179,6 +188,30 @@ public static class ModuleJsonExporter
                     .ConfigureAwait(false);
                 figuresSupported = supported;
                 result = result with { Figures = saved, FigureWarnings = warnings };
+            }
+
+            if (includeLinks)
+            {
+                if (linksSupported)
+                {
+                    progress?.Report(new ModuleExportProgress(i + 1, modules.Count, module.FullName, Links: true));
+                    try
+                    {
+                        var links = await client.ReadLinksAsync(module.FullName, openLinkedModules: true, cancellationToken)
+                            .ConfigureAwait(false);
+                        result = result with { Links = links.Links, LinkWarnings = links.Warnings };
+                    }
+                    catch (DoorsException ex) when (ex.Kind == DoorsErrorKind.LinksNotSupported)
+                    {
+                        // Same answer for every module: report once and stop trying.
+                        linksSupported = false;
+                        result = result with { LinkWarnings = [$"Links were not read: {ex.Message}"] };
+                    }
+                    catch (DoorsException ex) when (ex.Kind != DoorsErrorKind.ConnectionLost)
+                    {
+                        result = result with { LinkWarnings = [$"Links could not be read: {ex.Message}"] };
+                    }
+                }
             }
 
             results.Add(result);
@@ -290,7 +323,8 @@ public static class ModuleJsonExporter
         }
 
         var figuresByObject = result.Figures.ToLookup(f => f.AbsoluteNumber);
-        var warnings = content.Warnings.Concat(result.FigureWarnings).ToList();
+        var linksByObject = (result.Links ?? []).ToLookup(l => l.AbsoluteNumber);
+        var warnings = content.Warnings.Concat(result.FigureWarnings).Concat(result.LinkWarnings).ToList();
         return new ExportModule(
             content.Name.Length > 0 ? content.Name : item.Name,
             content.FullName.Length > 0 ? content.FullName : item.FullName,
@@ -314,6 +348,15 @@ public static class ModuleJsonExporter
                 o.Attributes,
                 figuresByObject.Contains(o.AbsoluteNumber)
                     ? figuresByObject[o.AbsoluteNumber].Select(f => new ExportFigure(f.Kind, f.Index, f.Path)).ToList()
+                    : null,
+                linksByObject.Contains(o.AbsoluteNumber)
+                    ? linksByObject[o.AbsoluteNumber].Select(l => new ExportLink(
+                        l.Direction == DoorsLinkDirection.Outgoing ? "out" : "in",
+                        NullIfEmpty(l.LinkModule),
+                        l.OtherModule,
+                        l.OtherAbsoluteNumber,
+                        NullIfEmpty(l.OtherIdentifier),
+                        NullIfEmpty(l.OtherSummary))).ToList()
                     : null)).ToList());
     }
 
@@ -353,7 +396,19 @@ public static class ModuleJsonExporter
         string LastModifiedBy,
         string LastModifiedOn,
         IReadOnlyDictionary<string, string> Attributes,
-        IReadOnlyList<ExportFigure>? Figures);
+        IReadOnlyList<ExportFigure>? Figures,
+        IReadOnlyList<ExportLink>? Links);
 
     private sealed record ExportFigure(string Kind, int Index, string File);
+
+    /// <param name="Direction"><c>out</c> (from this object) or <c>in</c> (to this object).</param>
+    /// <param name="Module">The module at the other end.</param>
+    /// <param name="AbsoluteNumber">The object at the other end; omitted when only its module is known.</param>
+    private sealed record ExportLink(
+        string Direction,
+        string? LinkModule,
+        string Module,
+        int? AbsoluteNumber,
+        string? Identifier,
+        string? Text);
 }

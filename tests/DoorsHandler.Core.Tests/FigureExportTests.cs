@@ -270,6 +270,9 @@ public sealed class ModuleFigureExportTests : IDisposable
             return Task.FromResult(Figures!(moduleFullName, directory));
         }
 
+        public Task<DoorsModuleLinks> ReadLinksAsync(string moduleFullName, bool openLinkedModules, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public void Dispose() { }
     }
 

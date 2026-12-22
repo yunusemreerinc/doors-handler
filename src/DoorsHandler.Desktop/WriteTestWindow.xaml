@@ -1,0 +1,81 @@
+<Window x:Class="DoorsHandler.Desktop.WriteTestWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Write test"
+        Icon="Assets/AppIcon.ico"
+        Width="900" Height="600" MinWidth="640" MinHeight="420"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FontFamily="Segoe UI" FontSize="13"
+        Background="{DynamicResource WindowBrush}" Foreground="{DynamicResource TextBrush}">
+    <Window.Resources>
+        <Style x:Key="StatusText" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="Failed">
+                    <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="Skipped">
+                    <Setter Property="FontWeight" Value="Normal" />
+                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="3*" MinHeight="120" />
+            <RowDefinition Height="6" />
+            <RowDefinition Height="*" MinHeight="60" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Text="{Binding Intro}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+        <DockPanel Grid.Row="1" Margin="0,0,0,8" LastChildFill="True">
+            <TextBlock DockPanel.Dock="Left" Text="Create the test module in:" Style="{StaticResource BarLabel}" />
+            <Button DockPanel.Dock="Right" Content="Cancel test" Command="{Binding CancelCommand}" />
+            <Button DockPanel.Dock="Right" Content="Run write test" Style="{StaticResource PrimaryButton}" Command="{Binding RunCommand}" />
+            <TextBox Text="{Binding Folder, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditFolder}"
+                     ToolTip="An existing folder or project in which you may create modules, e.g. /Test Project/Sandbox" />
+        </DockPanel>
+
+        <DataGrid Grid.Row="2" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}"
+                  AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                  CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False"
+                  HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Result" Width="80" Binding="{Binding StatusText}" ElementStyle="{StaticResource StatusText}" />
+                <DataGridTextColumn Header="Step" Width="180" Binding="{Binding Name}" />
+                <DataGridTextColumn Header="Summary" Width="*" Binding="{Binding Summary}">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                            <Setter Property="VerticalAlignment" Value="Center" />
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="Time" Width="70" Binding="{Binding DurationText}" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <GridSplitter Grid.Row="3" HorizontalAlignment="Stretch" Background="Transparent" />
+
+        <TextBox Grid.Row="4" Text="{Binding DetailsText, Mode=OneWay}" IsReadOnly="True"
+                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                 FontFamily="Consolas, Segoe UI" />
+
+        <TextBlock Grid.Row="5" Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,10,0,0" />
+
+        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="Copy report" Command="{Binding CopyCommand}" />
+            <Button Content="Continue…" Style="{StaticResource PrimaryButton}" Command="{Binding ContinueCommand}" MinWidth="90"
+                    ToolTip="Choose the edited Excel file" />
+            <Button Content="Close" IsCancel="True" MinWidth="90" />
+        </StackPanel>
+    </Grid>
+</Window>

@@ -15,6 +15,7 @@ A Windows desktop app (WPF, .NET 8) that connects to the IBM DOORS (Classic, 9.x
 - **Traceability**: reads the links of the selected modules and shows which requirements are covered (for example derived from a system requirement, or verified by a test case), with the coverage per module; the report can be saved as Excel or CSV. Module exports can include each object's links too. See below.
 - **Compare baselines**: shows what changed in a formal module between a baseline and the current version or another baseline (added, deleted and modified objects, with old and new values), and optionally which linked objects may need review. See below.
 - **Diagnostics**: checks the DOORS installation and tries each DOORS operation once (read-only), showing what works on your DOORS version, with a report to send to your support team. See below.
+- **Update from Excel**: writes headings, texts and attribute values you edited in an Excel export back to DOORS. You see and confirm every change first, and writing stays locked until a built-in write test has passed on your DOORS. This is the only feature that changes DOORS data. See below.
 - Export the visible list as CSV (UTF-8 with BOM so Excel shows non-ASCII characters correctly; the column separator follows the Windows list separator, so Excel splits the columns).
 - Folders you have no access to don't stop the scan; they are reported as warnings.
 - If connecting or listing fails, an error banner explains **what happened**, **why** and **what to do**, with *Retry*, *Copy details* (to send to your support team) and technical details (HRESULT, privileges, architecture).
@@ -251,6 +252,47 @@ Every rule needs `id`, `severity` (`Error`, `Warning` or `Information`), `kind` 
 - Dates are read in DOORS' formats (e.g. `1 December 2026`), ISO format (`2026-12-01`) and the Windows date format.
 - Findings support a review. They are not a compliance or certification assessment.
 
+## Updating DOORS from Excel
+
+> **Note:** this has not yet been tried against a real DOORS client. That is why writing is locked until the write test below has passed on yours. Run it in a test database first.
+
+This is the only feature that changes DOORS data.
+
+1. Export the module to **Excel** with this version. The workbook contains a hidden sheet that remembers the exported values; workbooks from earlier versions can't be used.
+2. Edit *Object Heading*, *Object Text* or the module's own attributes in Excel and save. You may sort, filter, move or delete columns and rows. Deleting a row changes nothing in DOORS, and new rows are ignored.
+3. Connect and click **Update from Excel…**. The first time on a DOORS database, the write test opens (see below). Then choose the workbook.
+4. Every edited value is listed next to the value in DOORS now. Only *Ready* ones are ticked:
+
+   | Status | Meaning |
+   | --- | --- |
+   | Ready | Can be written |
+   | Loses formatting | The text has bold, italic, … in DOORS and would become plain text; tick it if that is fine |
+   | Changed in DOORS | Someone changed the same value in DOORS since the export, so it isn't overwritten |
+   | Already in DOORS | DOORS has the new value already |
+   | Can't be written | For example a wrong type, a value that isn't in the attribute's list, a calculated attribute, text with an embedded picture, a deleted object, or a module that is open in DOORS or being edited by someone else |
+
+5. Click **Write … changes to DOORS…** and confirm. A record with all old and new values is saved next to the workbook (`…_changes_<date>.xlsx`) before anything is written.
+
+How writing protects the data:
+
+- Each module is opened for exclusive editing, and all changes are checked again, including your rights and that the old values are still the ones you saw. If one can't be made, none is. Updates of more than 500 values per module are written in steps of up to 500, each saved completely or not at all.
+- A module that is open in your DOORS is never touched.
+- After saving, the module is read again and every value compared. *Written* means it was read back; *Check in DOORS* means the app doesn't know, for example because DOORS was closed in the middle.
+- Writing can't be cancelled halfway and ignores *Limit DXL run time*, because stopping a script in the middle would leave the module open and half changed.
+
+Objects, links, baselines and modules can't be created, moved or deleted.
+
+### Write test
+
+The write test creates one small formal module (*DOORS Handler write test &lt;date&gt;*) in a folder you choose, using the same scripts that later change real modules, and checks that:
+
+- the scripts compile in your DOORS version,
+- wrong types, unknown list values, formatted text and system attributes are recognised,
+- nothing at all is written when one value is outdated or invalid,
+- text with several lines, quotes, Turkish and German letters and symbols, a number and a list value are stored exactly as written, and nothing else changes.
+
+If every step passes, writing is unlocked for that database and DOORS version, and the app remembers it. An app update that changes the write scripts locks it again. The test module stays in DOORS, so you can look at it, and can then be deleted. If a step fails, writing stays locked; send **Copy report** to your support team.
+
 ## Diagnostics
 
 Click **Diagnostics…** at the top right. The checks run at once (closing the window cancels them), and nothing is changed in DOORS:
@@ -299,6 +341,8 @@ src/
     Traceability/             Link coverage analysis and report writer
     Comparison/               Baseline comparison, change impact and report writer
     Diagnostics/              Diagnostic checks and their text report
+    Dxl/WriteScripts.cs       The only DXL that changes DOORS data
+    Writing/                  Update from Excel: reading edits, comparing, writing, record, write test
   DoorsHandler.Desktop/     WPF app
     Doors/ComDxlExecutor.cs   DOORS COM bridge (DOORS.Application)
     Doors/StaWorker.cs        Separate STA thread for COM calls
@@ -313,13 +357,15 @@ src/
     BaselinePickerWindow.xaml Choosing the versions to compare
     ComparisonWindow.xaml     Baseline comparison and change impact
     DiagnosticsWindow.xaml    Diagnostics
+    WriteTestWindow.xaml      Write test that unlocks writing
+    UpdateWindow.xaml         Changes from an edited Excel export
     Themes/                   Light.xaml / Dark.xaml colour palettes, Controls.xaml control styles
     Theming/ThemeManager.cs   Theme switching, following the Windows setting, dark title bar
 tests/
   DoorsHandler.Core.Tests/  xUnit tests
 ```
 
-To add a new DOORS operation, add the script to `DxlScripts`, its parsing to `DxlResultParser` and a method to `IDoorsClient`; the COM layer doesn't need to change.
+To add a new DOORS operation, add the script to `DxlScripts`, its parsing to `DxlResultParser` and a method to `IDoorsClient`; the COM layer doesn't need to change. When you change `WriteScripts`, also raise `WriteScripts.Revision`, so the write test has to pass again.
 
 ## Troubleshooting
 
@@ -336,6 +382,8 @@ When something fails, the app classifies the cause itself and shows it in the er
 | Connection lost | DOORS was closed or crashed after connecting | Restart DOORS, then *Retry*. |
 | DOORS could not run the command | The DXL script failed or returned an empty response; a DXL error window may have opened in DOORS | Note the error text and send it to your support team with *Copy details*. |
 | Folder not found | The root folder path is wrong, or you can't see that folder | Check the path (format `/Project/Folder`), or enter `/`. |
+| Writing not supported | The scripts for changing values don't compile in this DOORS version; nothing was written | Make the changes in DOORS, and send the write test's report to your support team. |
+| Changes not confirmed | DOORS stopped answering while changes were being written | Look at the module in DOORS before trying again; the old values are in the `…_changes_…` file. |
 | Module could not be opened | During export or quality check: the module was deleted, you have no read access, or it is locked exclusively | Refresh the list and try again, or check your access in DOORS. |
 
 The *Technical details* section shows the time, the error kind, the HRESULT, whether the app is 32- or 64-bit, and whether it runs as administrator.

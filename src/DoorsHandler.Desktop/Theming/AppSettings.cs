@@ -47,6 +47,12 @@ public sealed class AppSettings
     /// </summary>
     public bool LimitDxlRunTime { get; set; }
 
+    /// <summary>
+    /// The DOORS databases and versions on which the write test has passed
+    /// (<see cref="DoorsHandler.Core.Writing.ModuleUpdater.TargetKey"/>); writing is locked on all others.
+    /// </summary>
+    public List<string> VerifiedWriteTargets { get; set; } = [];
+
     /// <summary>The root folder of the last successful listing; filled in when the app starts.</summary>
     public string LastRootFolder { get; set; } = string.Empty;
 

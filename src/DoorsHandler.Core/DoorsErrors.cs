@@ -43,6 +43,12 @@ public enum DoorsErrorKind
 
     /// <summary>The DOORS client has none of the DXL functions used to read links.</summary>
     LinksNotSupported,
+
+    /// <summary>The write scripts don't compile in this DOORS client, so it can't be changed by the app.</summary>
+    WritingNotSupported,
+
+    /// <summary>DOORS stopped answering while changes were being written, so it is unknown whether they were saved.</summary>
+    WriteUnconfirmed,
 }
 
 /// <summary>Maps COM HRESULTs returned by the DOORS automation server to <see cref="DoorsErrorKind"/>.</summary>
@@ -100,7 +106,7 @@ public sealed record DoorsErrorReport(
         var (reason, suggestion) = Explain(kind);
 
         // These reasons are best explained by the specific message (which folder, which unexpected error).
-        if (kind is DoorsErrorKind.RootNotFound or DoorsErrorKind.ModuleNotAccessible) reason = exception.Message;
+        if (kind is DoorsErrorKind.RootNotFound or DoorsErrorKind.ModuleNotAccessible or DoorsErrorKind.WriteUnconfirmed) reason = exception.Message;
         else if (kind == DoorsErrorKind.Unknown) reason = $"{reason} {exception.Message}";
 
         var when = occurredAt ?? DateTime.Now;
@@ -142,6 +148,12 @@ public sealed record DoorsErrorReport(
         DoorsErrorKind.LinksNotSupported => (
             "This DOORS version doesn't support the DXL functions used to read links.",
             "Untick \"Include links\" to export without links. Use \"Copy details\" to send the DOORS messages in the technical details to your support team, so link reading can be adapted to your DOORS version."),
+        DoorsErrorKind.WritingNotSupported => (
+            "This DOORS version doesn't support the DXL functions used to change values, so nothing was written.",
+            "Make the changes in DOORS. Use \"Copy details\" to send the DOORS messages in the technical details to your support team, so writing can be adapted to your DOORS version."),
+        DoorsErrorKind.WriteUnconfirmed => (
+            "DOORS did not report whether the changes were saved.",
+            "Look at the module in DOORS before trying again. If DOORS says the module is locked by you, close DOORS without saving and start it again."),
         DoorsErrorKind.FiguresNotSupported => (
             "This DOORS version doesn't support the DXL functions used to save figures as images.",
             "Untick \"Include figures\" to export the text without figures. Use \"Copy details\" to send the DOORS messages in the technical details to your support team, so figure export can be adapted to your DOORS version."),

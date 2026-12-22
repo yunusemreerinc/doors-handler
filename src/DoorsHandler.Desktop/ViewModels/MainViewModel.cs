@@ -12,6 +12,7 @@ using DoorsHandler.Core.Comparison;
 using DoorsHandler.Core.Diagnostics;
 using DoorsHandler.Core.Quality;
 using DoorsHandler.Core.Traceability;
+using DoorsHandler.Core.Writing;
 using DoorsHandler.Desktop.Doors;
 using DoorsHandler.Desktop.Mvvm;
 using DoorsHandler.Desktop.Theming;
@@ -60,11 +61,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private Func<Task>? _retry;
 
     private readonly AppSettings _settings;
+    private readonly HashSet<string> _verifiedWriteTargets;
     private Option<AppTheme> _selectedTheme;
 
     public MainViewModel(AppSettings settings, bool demo = false)
     {
         _settings = settings;
+        _verifiedWriteTargets = new HashSet<string>(settings.VerifiedWriteTargets ??= [], StringComparer.Ordinal);
         _rootPath = settings.LastRootFolder ?? string.Empty;
         Themes =
         [
@@ -114,6 +117,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         DiagnosticsCommand = new RelayCommand(_ => RunDiagnostics(), _ => !IsBusy);
         CompareBaselinesCommand = new AsyncRelayCommand(CompareBaselinesAsync,
             () => IsConnected && !IsBusy && SelectedFormalModules.Count == 1);
+        UpdateFromExcelCommand = new AsyncRelayCommand(UpdateFromExcelAsync, () => IsConnected && !IsBusy);
         RetryCommand = new AsyncRelayCommand(RetryAsync, () => Error is not null && !IsBusy);
         CopyErrorCommand = new RelayCommand(_ => CopyError(), _ => Error is not null);
         DismissErrorCommand = new RelayCommand(_ => Error = null, _ => Error is not null);
@@ -200,6 +204,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand TraceabilityCommand { get; }
     public ICommand CompareBaselinesCommand { get; }
     public ICommand DiagnosticsCommand { get; }
+    public ICommand UpdateFromExcelCommand { get; }
     public ICommand RetryCommand { get; }
     public ICommand CopyErrorCommand { get; }
     public ICommand DismissErrorCommand { get; }
@@ -653,6 +658,110 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             Disconnect();
             StatusText = "The connection to DOORS was lost during the diagnostics. Connect again.";
+        }
+    }
+
+    /// <summary>
+    /// Whether writing is unlocked for the connected DOORS. If not, offers the write test, which
+    /// unlocks it when every step passes. Demo results are not remembered: they say nothing about DOORS.
+    /// </summary>
+    private bool EnsureWritingUnlocked(IDoorsClient client, IDoorsWriter writer, DoorsSessionInfo session)
+    {
+        var key = ModuleUpdater.TargetKey(session);
+        if (_verifiedWriteTargets.Contains(key)) return true;
+
+        var viewModel = new WriteTestViewModel(client, writer, session, RootPath);
+        var unlocked = new WriteTestWindow(viewModel) { Owner = Application.Current.MainWindow }.ShowDialog() == true;
+        if (!viewModel.Passed) return false;
+
+        _verifiedWriteTargets.Add(key);
+        if (client is not DemoDoorsClient)
+        {
+            _settings.VerifiedWriteTargets.Add(key);
+            _settings.Save();
+        }
+
+        return unlocked;
+    }
+
+    /// <summary>
+    /// Reads an edited Excel export, compares it with DOORS and shows every change; the window writes
+    /// the ones the user confirms.
+    /// </summary>
+    private async Task UpdateFromExcelAsync()
+    {
+        if (_client is not IDoorsWriter writer || _client is not { } client || _session is not { } session) return;
+        if (!EnsureWritingUnlocked(client, writer, session))
+        {
+            if (client.IsConnected)
+            {
+                StatusText = _verifiedWriteTargets.Contains(ModuleUpdater.TargetKey(session))
+                    ? "The write test has passed. Click \"Update from Excel…\" to choose a workbook."
+                    : "Writing to DOORS stays locked until the write test has passed. Nothing was updated.";
+            }
+            else
+            {
+                Disconnect();
+                StatusText = "The connection to DOORS was lost during the write test. Connect again.";
+            }
+
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = "Choose the edited Excel export",
+            Filter = "Excel workbook (*.xlsx)|*.xlsx",
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        IsBusy = true;
+        Error = null;
+        _operationCts = new CancellationTokenSource();
+        try
+        {
+            StatusText = $"Reading {dialog.FileName}…";
+            var token = _operationCts.Token;
+            var workbook = await Task.Run(() => UpdateWorkbook.Read(dialog.FileName, token), token);
+            var plan = await ModuleUpdater.PlanAsync(client, writer, workbook, session,
+                new Progress<string>(message => StatusText = message), token);
+
+            Warnings.Clear();
+            foreach (var note in plan.Notes) Warnings.Add(note);
+            RefreshView();
+            if (plan.Items.Count == 0)
+            {
+                StatusText = "The workbook has no edited values, so there is nothing to update"
+                    + (plan.Notes.Count > 0 ? " (see warnings)." : ". Save it in Excel first if you have just edited it.");
+                return;
+            }
+
+            StatusText = $"{plan.Items.Count} edited value(s) found. Choose the changes to write.";
+            var viewModel = new UpdateViewModel(client, writer, session, _verifiedWriteTargets, workbook, plan);
+            new UpdateWindow(viewModel) { Owner = Application.Current.MainWindow }.ShowDialog();
+            if (!client.IsConnected) Disconnect();
+            StatusText = viewModel.Summary;
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "Cancelled; nothing was changed in DOORS.";
+        }
+        catch (Exception ex) when (ex is UpdateWorkbookException or IOException or UnauthorizedAccessException)
+        {
+            StatusText = "Nothing was changed in DOORS.";
+            MessageBox.Show(ex.Message, "Update from Excel", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            var lost = ex is DoorsException { Kind: DoorsErrorKind.ConnectionLost };
+            if (lost) Disconnect();
+            ReportError(lost ? "Connection to DOORS lost" : "Could not compare the workbook with DOORS", ex, retry: UpdateFromExcelAsync);
+        }
+        finally
+        {
+            _operationCts.Dispose();
+            _operationCts = null;
+            IsBusy = false;
         }
     }
 

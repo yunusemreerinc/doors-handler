@@ -1,4 +1,5 @@
 using DoorsHandler.Core.Dxl;
+using DoorsHandler.Core.Writing;
 
 namespace DoorsHandler.Core.Tests;
 
@@ -54,6 +55,8 @@ public class DxlScriptsTests
             DxlScripts.ListBaselines("/P/SRS"), DxlScripts.ReadModule("/P/SRS", new DoorsBaseline(1, 2, "RC1")),
             DxlScripts.Ping("a { ( \" } text"),
             LinkScripts.Probe(), LinkScripts.ReadLinks("/P/SRS", support, true), LinkScripts.ReadLinks("/P/SRS", support, false),
+            WriteScripts.Probe(), WriteScripts.CreateTestModule("/P", "x"), WriteScripts.CheckChanges("/P/SRS", WriteSample),
+            WriteScripts.ApplyChanges("/P/SRS", WriteSample, WriteScripts.EditVariants[0].Code),
             LinkScripts.ReadLinks("/P/SRS", support with { Source = null, SourceModules = false, LinkModule = LinkScripts.NoLinkModule }, true),
         };
         foreach (var script in scripts)
@@ -85,11 +88,15 @@ public class DxlScriptsTests
     public void Scripts_AreAscii_SoTheyWorkWithAnyDoorsCodePage()
     {
         foreach (var script in new[] { DxlScripts.SessionInfo(), DxlScripts.ListItems("/", true), DxlScripts.ReadModule("/P/SRS"), LinkScripts.Probe(),
-            DxlScripts.ListBaselines("/P/SRS"), DxlScripts.ReadModule("/P/SRS", new DoorsBaseline(1, 0, "")) })
+            DxlScripts.ListBaselines("/P/SRS"), DxlScripts.ReadModule("/P/SRS", new DoorsBaseline(1, 0, "")),
+            WriteScripts.Probe(), WriteScripts.CreateTestModule("/Proje/Gereksinimler ğ", "x"),
+            WriteScripts.CheckChanges("/Ö/SRS", WriteSample), WriteScripts.ApplyChanges("/Ö/SRS", WriteSample, WriteScripts.EditVariants[0].Code) })
         {
             Assert.All(script, c => Assert.True(c < 128, $"Non-ASCII character '{c}' in DXL script"));
         }
     }
+
+    private static readonly ValueChange[] WriteSample = [new(7, "Öncelik", "a \"b\" { ( ~", "ş ≥ 5 µm\n\t\\"), new(8, "Object Text", "", "x", true)];
 
     private static string StripStringAndCharLiterals(string code)
     {

@@ -103,6 +103,8 @@
             <ComboBox DockPanel.Dock="Left" Width="190"
                       ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}" />
             <Button DockPanel.Dock="Right" Content="Export list to CSV…" Command="{Binding ExportCommand}" />
+            <Button DockPanel.Dock="Right" Content="Update from Excel…" Command="{Binding UpdateFromExcelCommand}"
+                    ToolTip="Writes edited headings, texts and attribute values from an Excel file exported by this app back to DOORS. You see and confirm every change first. Before the first use on a DOORS database, a write test has to pass." />
             <Grid Margin="0">
                 <TextBox Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}" />
                 <TextBlock Text="Search name, path, description or ID…" IsHitTestVisible="False"

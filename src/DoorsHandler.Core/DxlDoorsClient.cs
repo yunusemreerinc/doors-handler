@@ -1,10 +1,11 @@
 using DoorsHandler.Core.Diagnostics;
 using DoorsHandler.Core.Dxl;
+using DoorsHandler.Core.Writing;
 
 namespace DoorsHandler.Core;
 
 /// <summary><see cref="IDoorsClient"/> that talks to DOORS by running DXL through an <see cref="IDxlExecutor"/>.</summary>
-public sealed class DxlDoorsClient : IDoorsClient, IDoorsDiagnostics
+public sealed class DxlDoorsClient : IDoorsClient, IDoorsDiagnostics, IDoorsWriter
 {
     /// <summary>Default time to wait for DOORS to start and for the user to log in.</summary>
     public static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromMinutes(5);
@@ -12,6 +13,7 @@ public sealed class DxlDoorsClient : IDoorsClient, IDoorsDiagnostics
     private readonly IDxlExecutor _executor;
     private FigureApiSupport? _figureSupport;
     private LinkApiSupport? _linkSupport;
+    private WriteApiSupport? _writeSupport;
     private bool _disposed;
 
     /// <summary>Pause between connection attempts while DOORS is still starting or waiting for login.</summary>
@@ -361,6 +363,53 @@ public sealed class DxlDoorsClient : IDoorsClient, IDoorsDiagnostics
             : links with { Warnings = [.. links.Warnings, $"This DOORS version can't report {missing} links, so only the other direction was read."] };
     }
 
+    public async Task<WriteApiSupport> CheckWriteSupportAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureConnected();
+        return _writeSupport ??= DxlResultParser.ParseWriteProbe(await RunAsync(WriteScripts.Probe(), cancellationToken).ConfigureAwait(false));
+    }
+
+    public async Task<string> CreateTestModuleAsync(string folder, string name, CancellationToken cancellationToken = default)
+    {
+        var support = await CheckWriteSupportAsync(cancellationToken).ConfigureAwait(false);
+        if (!support.CreateTestModule) throw WritingNotSupported(support);
+        var raw = await RunAsync(WriteScripts.CreateTestModule(folder, name), CancellationToken.None, unlimited: true).ConfigureAwait(false);
+        return DxlResultParser.ParseCreatedModule(raw);
+    }
+
+    public async Task<ModuleChangeCheck> CheckChangesAsync(
+        string moduleFullName, IReadOnlyList<ValueChange> changes, CancellationToken cancellationToken = default)
+    {
+        var support = await CheckWriteSupportAsync(cancellationToken).ConfigureAwait(false);
+        if (!support.CanWrite) throw WritingNotSupported(support);
+        var raw = await RunAsync(WriteScripts.CheckChanges(moduleFullName, changes), cancellationToken).ConfigureAwait(false);
+        return DxlResultParser.ParseChangeChecks(raw, moduleFullName, changes.Count);
+    }
+
+    public async Task<ModuleWriteResult> ApplyChangesAsync(string moduleFullName, IReadOnlyList<ValueChange> changes)
+    {
+        var support = await CheckWriteSupportAsync().ConfigureAwait(false);
+        if (!support.CanWrite) throw WritingNotSupported(support);
+        try
+        {
+            // Never cancelled or stopped by the run limit: "Halt" would leave the module open and half changed.
+            var raw = await RunAsync(WriteScripts.ApplyChanges(moduleFullName, changes, support.EditCode!), CancellationToken.None, unlimited: true)
+                .ConfigureAwait(false);
+            return DxlResultParser.ParseWriteResult(raw, changes.Count);
+        }
+        catch (DoorsException ex) when (ex.Kind is not (DoorsErrorKind.ModuleNotAccessible or DoorsErrorKind.Busy))
+        {
+            // Busy: DOORS rejected the script without running it. ModuleNotAccessible: reported by the script
+            // before it changed anything. After anything else the module's state isn't known.
+            throw new DoorsException(DoorsErrorKind.WriteUnconfirmed,
+                $"DOORS did not confirm whether the changes to '{moduleFullName}' were saved: {ex.Message}", ex);
+        }
+    }
+
+    private static DoorsException WritingNotSupported(WriteApiSupport support) =>
+        new(DoorsErrorKind.WritingNotSupported,
+            "The scripts for changing values did not compile in this DOORS client. DOORS reported:" + Environment.NewLine + support.Details);
+
     private void EnsureConnected()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -371,11 +420,11 @@ public sealed class DxlDoorsClient : IDoorsClient, IDoorsDiagnostics
     }
 
     /// <summary>Runs a script without a timeout (the user can cancel); marks the client disconnected if DOORS went away.</summary>
-    private async Task<string> RunAsync(string dxl, CancellationToken cancellationToken)
+    private async Task<string> RunAsync(string dxl, CancellationToken cancellationToken, bool unlimited = false)
     {
         try
         {
-            return await Send(dxl, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await Send(dxl, cancellationToken, unlimited).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (DoorsException ex) when (ex.Kind == DoorsErrorKind.ConnectionLost)
         {
@@ -385,8 +434,8 @@ public sealed class DxlDoorsClient : IDoorsClient, IDoorsDiagnostics
     }
 
     /// <summary>Every script goes through here, so each one starts with the current run-limit pragma.</summary>
-    private Task<string> Send(string dxl, CancellationToken cancellationToken) =>
-        _executor.ExecuteAsync(DxlScripts.WithRunLimit(dxl, ExecutionCycleLimit), cancellationToken);
+    private Task<string> Send(string dxl, CancellationToken cancellationToken, bool unlimited = false) =>
+        _executor.ExecuteAsync(DxlScripts.WithRunLimit(dxl, unlimited ? 0 : ExecutionCycleLimit), cancellationToken);
 
     public void Dispose()
     {

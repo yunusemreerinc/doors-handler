@@ -79,6 +79,35 @@ public static class ModuleExcelExporter
                 }
             }
 
+            var linked = results.Where(r => r.Links is not null).ToList();
+            if (linked.Count > 0)
+            {
+                var identifiers = results.Where(r => r.Succeeded)
+                    .ToDictionary(r => r.Content!.FullName, r => r.Content!.Objects.ToDictionary(o => o.AbsoluteNumber, o => o.Identifier));
+                var written = workbook.AddSheet("Links",
+                    ["Module", "Absolute Number", "Identifier", "Direction", "Link module", "Other module", "Other absolute number", "Other identifier", "Other object"],
+                    linked.SelectMany(r => r.Links!.Select(l => (IReadOnlyList<object?>)
+                    [
+                        r.Module.FullName,
+                        l.AbsoluteNumber,
+                        identifiers.TryGetValue(r.Content!.FullName, out var ids) && ids.TryGetValue(l.AbsoluteNumber, out var id) ? id : null,
+                        l.Direction == DoorsLinkDirection.Outgoing ? "Outgoing" : "Incoming",
+                        l.LinkModule,
+                        l.OtherModule,
+                        l.OtherAbsoluteNumber,
+                        l.OtherIdentifier,
+                        l.OtherSummary,
+                    ])),
+                    wrapColumns: [8],
+                    widths: [40, 10, 14, 10, 30, 40, 10, 14, 50],
+                    cancellationToken: cancellationToken);
+                var total = linked.Sum(r => r.Links!.Count);
+                if (written < total)
+                {
+                    warnings.Add($"Only the first {written:N0} of {total:N0} links fit into the Links sheet.");
+                }
+            }
+
             if (workbook.TruncatedCells > 0)
             {
                 warnings.Add($"{workbook.TruncatedCells} value(s) were longer than Excel allows in a cell ({SpreadsheetWriter.MaxCellCharacters:N0} characters) and were shortened. Export to JSON to keep them complete.");

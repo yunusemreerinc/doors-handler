@@ -25,6 +25,8 @@ public static class ModuleHtmlExporter
         .heading{font-weight:600}.text{white-space:pre-wrap}
         .attrs{color:var(--muted);font-size:12px;margin-top:4px}
         .attrs b{font-weight:600}
+        .links{font-size:12px;margin-top:4px;padding-left:0;list-style:none}
+        .links li{color:var(--muted)}.links .dir{color:var(--accent);font-weight:600}
         img{max-width:420px;max-height:320px;display:block;margin-top:6px;border:1px solid var(--line)}
         @media print{th{position:static}h2{break-before:page}img{max-width:100%}}
         """;
@@ -92,6 +94,7 @@ public static class ModuleHtmlExporter
 
         var content = result.Content!;
         var figures = result.Figures.ToLookup(f => f.AbsoluteNumber);
+        var links = (result.Links ?? []).ToLookup(l => l.AbsoluteNumber);
         var attributes = content.AttributeDefinitions.Select(a => a.Name).ToList();
         html.Append("<table><thead><tr><th>ID</th><th>Heading / text</th></tr></thead><tbody>\n");
         foreach (var o in content.Objects)
@@ -111,6 +114,25 @@ public static class ModuleHtmlExporter
                 html.Append("<div class=\"attrs\">");
                 html.AppendJoin(" · ", values.Select(a => $"<b>{Encode(a.Name)}:</b> {Encode(a.Value)}"));
                 html.Append("</div>");
+            }
+
+            if (links.Contains(o.AbsoluteNumber))
+            {
+                html.Append("<ul class=\"links\">");
+                foreach (var link in links[o.AbsoluteNumber])
+                {
+                    var outgoing = link.Direction == DoorsLinkDirection.Outgoing;
+                    html.Append("<li><span class=\"dir\">").Append(outgoing ? "→" : "←").Append("</span> ");
+                    if (link.LinkModule.Length > 0)
+                    {
+                        html.Append(Encode(link.LinkModule[(link.LinkModule.LastIndexOf('/') + 1)..])).Append(": ");
+                    }
+
+                    html.Append(Encode(link.OtherText)).Append(" <span title=\"").Append(Encode(link.OtherModule)).Append("\">(")
+                        .Append(Encode(link.OtherModule[(link.OtherModule.LastIndexOf('/') + 1)..])).Append(")</span></li>");
+                }
+
+                html.Append("</ul>");
             }
 
             foreach (var figure in figures[o.AbsoluteNumber])

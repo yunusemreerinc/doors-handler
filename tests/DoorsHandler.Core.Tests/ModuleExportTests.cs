@@ -101,6 +101,9 @@ public class ModuleJsonExporterTests
         public Task<DoorsFigureExport> ExportFiguresAsync(string moduleFullName, string directory, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<DoorsModuleLinks> ReadLinksAsync(string moduleFullName, bool openLinkedModules, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public void Dispose() { }
     }
 

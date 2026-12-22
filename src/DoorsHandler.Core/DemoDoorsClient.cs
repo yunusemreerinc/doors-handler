@@ -61,11 +61,19 @@ public sealed class DemoDoorsClient : IDoorsClient
         if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
         await Task.Delay(200, cancellationToken).ConfigureAwait(false);
 
+        return Content(FindModule(moduleFullName));
+    }
+
+    private static DoorsItem FindModule(string moduleFullName)
+    {
         var path = DxlScripts.NormalizePath(moduleFullName);
-        var module = Database.FirstOrDefault(i => i.FullName == path && i.Type == DoorsItemType.Formal)
+        return Database.FirstOrDefault(i => i.FullName == path && i.Type == DoorsItemType.Formal)
             ?? throw new DoorsException(DoorsErrorKind.ModuleNotAccessible,
                 $"Module '{path}' could not be opened (not found, or no read access).");
+    }
 
+    private static DoorsModuleContent Content(DoorsItem module)
+    {
         DoorsAttributeDefinition[] definitions =
         [
             new("Priority", "Priority"),
@@ -92,6 +100,76 @@ public sealed class DemoDoorsClient : IDoorsClient
         }
 
         return new DoorsModuleContent(module.Name, module.FullName, module.Description, definitions, objects, []);
+    }
+
+    private const string Project = "/Vehicle Project";
+    private const string SystemRequirements = Project + "/01 Requirements/System Requirements";
+    private const string DerivationLinks = Project + "/Derivation Links";
+    private const string VerificationLinks = Project + "/03 Test/Verification Links";
+
+    /// <summary>
+    /// Sample traceability: software requirements are derived from the system requirement with the
+    /// same number, and system test cases verify it. A few objects are left unlinked, so the
+    /// coverage check has gaps to show.
+    /// </summary>
+    private static IEnumerable<(string Source, int SourceAbs, string LinkModule, string Target, int TargetAbs)> AllLinks()
+    {
+        (string Module, string LinkModule, int[] Unlinked)[] sources =
+        [
+            (Project + "/01 Requirements/Software Requirements", DerivationLinks, [5, 14]),
+            (Project + "/03 Test/System Test Cases", VerificationLinks, [5, 9, 13]),
+        ];
+        foreach (var (module, linkModule, unlinked) in sources)
+        {
+            foreach (var o in Content(FindModule(module)).Objects.Where(o => o.Level == 2 && !unlinked.Contains(o.AbsoluteNumber)))
+            {
+                yield return (module, o.AbsoluteNumber, linkModule, SystemRequirements, o.AbsoluteNumber);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Demo links behave like DOORS: without <paramref name="openLinkedModules"/>, the objects at the
+    /// other end are only known by number, and incoming links only by their source module.
+    /// </summary>
+    public async Task<DoorsModuleLinks> ReadLinksAsync(string moduleFullName, bool openLinkedModules, CancellationToken cancellationToken = default)
+    {
+        if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
+        await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+
+        var module = FindModule(moduleFullName);
+        var contents = new Dictionary<string, DoorsModuleContent>(StringComparer.Ordinal);
+        DoorsObject? Find(string path, int abs)
+        {
+            if (!contents.TryGetValue(path, out var content)) contents[path] = content = Content(FindModule(path));
+            return content.Objects.FirstOrDefault(o => o.AbsoluteNumber == abs);
+        }
+
+        string Summary(DoorsObject o) => o.Heading.Length > 0 ? o.Heading : o.Text;
+
+        var links = new List<DoorsLink>();
+        foreach (var l in AllLinks())
+        {
+            if (l.Source == module.FullName)
+            {
+                var other = openLinkedModules ? Find(l.Target, l.TargetAbs) : null;
+                links.Add(new DoorsLink(DoorsLinkDirection.Outgoing, l.SourceAbs, l.LinkModule, l.Target, l.TargetAbs,
+                    other?.Identifier ?? string.Empty, other is null ? string.Empty : Summary(other)));
+            }
+
+            if (l.Target == module.FullName)
+            {
+                var other = openLinkedModules ? Find(l.Source, l.SourceAbs) : null;
+                links.Add(openLinkedModules
+                    ? new DoorsLink(DoorsLinkDirection.Incoming, l.TargetAbs, string.Empty, l.Source, l.SourceAbs,
+                        other?.Identifier ?? string.Empty, other is null ? string.Empty : Summary(other))
+                    : new DoorsLink(DoorsLinkDirection.Incoming, l.TargetAbs, string.Empty, l.Source, null, string.Empty, string.Empty));
+            }
+        }
+
+        // Without the source module open, DOORS reports each source module once per object.
+        var distinct = links.Distinct().OrderBy(l => l.AbsoluteNumber).ThenBy(l => l.Direction).ToList();
+        return new DoorsModuleLinks(module.FullName, distinct, []);
     }
 
     /// <summary>Requirement text, with a few typical review findings for the quality check to show.</summary>

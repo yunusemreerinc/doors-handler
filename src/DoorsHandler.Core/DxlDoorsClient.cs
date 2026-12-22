@@ -10,6 +10,7 @@ public sealed class DxlDoorsClient : IDoorsClient
 
     private readonly IDxlExecutor _executor;
     private FigureApiSupport? _figureSupport;
+    private LinkApiSupport? _linkSupport;
     private bool _disposed;
 
     /// <summary>Pause between connection attempts while DOORS is still starting or waiting for login.</summary>
@@ -303,6 +304,28 @@ public sealed class DxlDoorsClient : IDoorsClient
         var raw = await RunAsync(FigureScripts.ExportFigures(moduleFullName, directory, _figureSupport), cancellationToken)
             .ConfigureAwait(false);
         return DxlResultParser.ParseFigures(raw);
+    }
+
+    public async Task<DoorsModuleLinks> ReadLinksAsync(string moduleFullName, bool openLinkedModules, CancellationToken cancellationToken = default)
+    {
+        EnsureConnected();
+
+        // Which DXL link functions exist differs between DOORS versions; ask once per connection.
+        _linkSupport ??= DxlResultParser.ParseLinkProbe(await RunAsync(LinkScripts.Probe(), cancellationToken).ConfigureAwait(false));
+        if (!_linkSupport.Any)
+        {
+            throw new DoorsException(DoorsErrorKind.LinksNotSupported,
+                "None of the DXL functions for reading links compiled in this DOORS client. DOORS reported:"
+                + Environment.NewLine + _linkSupport.Details);
+        }
+
+        var raw = await RunAsync(LinkScripts.ReadLinks(moduleFullName, _linkSupport, openLinkedModules), cancellationToken)
+            .ConfigureAwait(false);
+        var links = DxlResultParser.ParseLinks(raw);
+        var missing = _linkSupport.Target is null ? "outgoing" : _linkSupport.Source is null ? "incoming" : null;
+        return missing is null
+            ? links
+            : links with { Warnings = [.. links.Warnings, $"This DOORS version can't report {missing} links, so only the other direction was read."] };
     }
 
     private void EnsureConnected()

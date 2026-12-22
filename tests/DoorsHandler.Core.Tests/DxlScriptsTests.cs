@@ -47,7 +47,14 @@ public class DxlScriptsTests
     [Fact]
     public void Scripts_HaveBalancedBracesAndParentheses()
     {
-        foreach (var script in new[] { DxlScripts.SessionInfo(), DxlScripts.ListItems("/", true), DxlScripts.ReadModule("/P/SRS") })
+        var support = DxlResultParser.ParseLinkProbe("P\tTARGET_MODNAME\t\nP\tSOURCE_MODNAME\t\nP\tLINKMODULE_MODULE\t\nP\tSOURCE_MODULES\t\nOK\n");
+        var scripts = new[]
+        {
+            DxlScripts.SessionInfo(), DxlScripts.ListItems("/", true), DxlScripts.ReadModule("/P/SRS"),
+            LinkScripts.Probe(), LinkScripts.ReadLinks("/P/SRS", support, true), LinkScripts.ReadLinks("/P/SRS", support, false),
+            LinkScripts.ReadLinks("/P/SRS", support with { Source = null, SourceModules = false, LinkModule = LinkScripts.NoLinkModule }, true),
+        };
+        foreach (var script in scripts)
         {
             var code = StripStringAndCharLiterals(script);
             Assert.Equal(code.Count(c => c == '{'), code.Count(c => c == '}'));
@@ -75,7 +82,7 @@ public class DxlScriptsTests
     [Fact]
     public void Scripts_AreAscii_SoTheyWorkWithAnyDoorsCodePage()
     {
-        foreach (var script in new[] { DxlScripts.SessionInfo(), DxlScripts.ListItems("/", true), DxlScripts.ReadModule("/P/SRS") })
+        foreach (var script in new[] { DxlScripts.SessionInfo(), DxlScripts.ListItems("/", true), DxlScripts.ReadModule("/P/SRS"), LinkScripts.Probe() })
         {
             Assert.All(script, c => Assert.True(c < 128, $"Non-ASCII character '{c}' in DXL script"));
         }

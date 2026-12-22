@@ -13,6 +13,7 @@ A Windows desktop app (WPF, .NET 8) that connects to the IBM DOORS (Classic, 9.x
 - **Export the contents of selected modules** as one **JSON** file, **Excel** workbook or **HTML** report: select one or more formal modules with Ctrl/Shift; each module is opened read-only in DOORS and all its objects (heading, text, level, parent, created/modified info and user-defined attributes) are exported, optionally with their figures. See below.
 - **Quality check**: checks every object of the selected modules against quality rules (missing content, vague wording such as *TBD* or *should*, several requirements in one object, or your own rules from a rules file) and lists the findings, which you can save as Excel or CSV. See below.
 - **Traceability**: reads the links of the selected modules and shows which requirements are covered (for example derived from a system requirement, or verified by a test case), with the coverage per module; the report can be saved as Excel or CSV. Module exports can include each object's links too. See below.
+- **Compare baselines**: shows what changed in a formal module between a baseline and the current version or another baseline (added, deleted and modified objects, with old and new values), and optionally which linked objects may need review. See below.
 - Export the visible list as CSV (UTF-8 with BOM so Excel shows non-ASCII characters correctly; the column separator follows the Windows list separator, so Excel splits the columns).
 - Folders you have no access to don't stop the scan; they are reported as warnings.
 - If connecting or listing fails, an error banner explains **what happened**, **why** and **what to do**, with *Retry*, *Copy details* (to send to your support team) and technical details (HRESULT, privileges, architecture).
@@ -61,6 +62,7 @@ In Visual Studio, open `DoorsHandler.sln` and set **DoorsHandler.Desktop** as th
 2. Enter the folder or project to start from in **Root folder** (e.g. `/Vehicle Project/Requirements`, or `/` for the whole database) and click **List modules** or press Enter. Nothing is listed until you do. The root folder of your last successful listing is filled in the next time you start the app.
 3. To list somewhere else, change the path and list again, or double-click a folder in the list.
 4. Scanning the whole tree of a large database can take a while; untick *Include subfolders* to list only the contents of that folder.
+5. Select formal modules in the list (Ctrl/Shift for several) and use the **Selected modules** bar below the search box: export them, check their quality or traceability, or compare a module's baselines. The same actions are in the right-click menu.
 
 ## Module export (JSON, Excel, HTML)
 
@@ -184,6 +186,25 @@ In the JSON, each object with links lists them under `links` (`direction` is `ou
 
 The same object linked twice (for example through two link modules) counts once. The direction and scope you choose are remembered.
 
+## Comparing baselines
+
+1. Select **one** formal module and click **Compare baselines…** (also in the right-click menu).
+2. The module's baselines are listed (newest first) with their description, creator and date. Select the older version to compare from, and in **Compare with** choose the **current version** or another baseline.
+3. **Include change impact** (remembered) also reads the module's current links, as described under *Links*.
+4. Click **Compare**. Both versions are read from DOORS read-only (a baseline is loaded hidden and closed again unless it was already open), and the differences open in their own window:
+   - **Changes**: every added, deleted or modified object, with the changed fields and who last modified it. Select an object to see each changed field's old and new value. Show all changes, only added, deleted or modified objects, or all objects; search by ID, text, field or user.
+   - **Change impact** (when included): for each added or modified object, the objects linked to it, which may need review.
+5. **Save report…** saves an Excel workbook (summary, changed objects, every changed field with its old and new value, change impact) or a CSV file of the changed fields.
+
+What is compared:
+
+- Objects are matched by their **absolute number**, which DOORS never reuses in a module.
+- Compared are the heading, text, **position** (parent and level, so an object moved to another chapter shows as modified) and the user-defined attributes that exist in both versions; attributes that exist in only one version are listed as not compared.
+- Only differences in line endings are ignored. Changes in order among objects under the same parent, and system attributes such as *Last Modified On*, are not reported.
+- Change impact uses the links of the **current** version. Deleted objects are not listed there, as their links no longer exist; when comparing two baselines the window says that the links are the current ones.
+
+> **Note:** like the link reading, the baseline DXL (listing baselines and opening one read-only) has not yet been tried against a real DOORS client. Please report any error or warning it gives.
+
 ## Quality check
 
 1. Select one or more formal modules and click **Check quality…** (also in the right-click menu).
@@ -254,15 +275,19 @@ src/
     Quality/                  Quality rules, rules files, checker and report writer
     Dxl/LinkScripts.cs        DXL that reads links (probes which link functions compile first)
     Traceability/             Link coverage analysis and report writer
+    Comparison/               Baseline comparison, change impact and report writer
   DoorsHandler.Desktop/     WPF app
     Doors/ComDxlExecutor.cs   DOORS COM bridge (DOORS.Application)
     Doors/StaWorker.cs        Separate STA thread for COM calls
     ViewModels/MainViewModel.cs
     ViewModels/QualityViewModel.cs
     ViewModels/TraceabilityViewModel.cs
+    ViewModels/BaselinePickerViewModel.cs, ComparisonViewModel.cs
     MainWindow.xaml
     QualityWindow.xaml        Quality check results
     TraceabilityWindow.xaml   Traceability coverage
+    BaselinePickerWindow.xaml Choosing the versions to compare
+    ComparisonWindow.xaml     Baseline comparison and change impact
     Themes/                   Light.xaml / Dark.xaml colour palettes, Controls.xaml control styles
     Theming/ThemeManager.cs   Theme switching, following the Windows setting, dark title bar
 tests/

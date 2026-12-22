@@ -288,6 +288,20 @@ public sealed class DxlDoorsClient : IDoorsClient
         return DxlResultParser.ParseModuleContent(raw);
     }
 
+    public async Task<DoorsBaselineList> ListBaselinesAsync(string moduleFullName, CancellationToken cancellationToken = default)
+    {
+        EnsureConnected();
+        var raw = await RunAsync(DxlScripts.ListBaselines(moduleFullName), cancellationToken).ConfigureAwait(false);
+        return DxlResultParser.ParseBaselines(raw);
+    }
+
+    public async Task<DoorsModuleContent> ReadBaselineAsync(string moduleFullName, DoorsBaseline baseline, CancellationToken cancellationToken = default)
+    {
+        EnsureConnected();
+        var raw = await RunAsync(DxlScripts.ReadModule(moduleFullName, baseline), cancellationToken).ConfigureAwait(false);
+        return DxlResultParser.ParseModuleContent(raw);
+    }
+
     public async Task<DoorsFigureExport> ExportFiguresAsync(string moduleFullName, string directory, CancellationToken cancellationToken = default)
     {
         EnsureConnected();

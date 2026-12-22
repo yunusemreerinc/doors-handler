@@ -164,13 +164,19 @@ public static class DxlScripts
     /// already open, so a module the user is working on is left alone. Soft-deleted objects are
     /// skipped; filters of the default view are ignored (<c>entire</c>).
     /// </remarks>
-    public static string ReadModule(string moduleFullName)
+    /// <param name="baseline">
+    /// The baseline to read instead of the current version. The baseline is loaded read-only and
+    /// hidden, and closed again unless it was already open. A baseline that doesn't exist gives
+    /// <c>ERR BASELINE_NOT_FOUND</c>.
+    /// </param>
+    public static string ReadModule(string moduleFullName, DoorsBaseline? baseline = null)
     {
         var path = NormalizePath(moduleFullName);
         var sb = new StringBuilder(Prelude);
         sb.Append("string dhModPath = ").Append(ToDxlStringLiteral(path)).Append('\n');
         sb.Append("""
 
+            bool dhBaselineMissing = false
             Skip dhAttrNames = create
             int dhAttrCount = 0
             bool dhWasOpen = false
@@ -222,11 +228,10 @@ public static class DxlScripts
             // Errors are suppressed so that one unreadable attribute does not abort the
             // export; they are reported as a warning instead.
             noError()
-            ModName_ dhRef = module(dhModPath)
-            if (!null dhRef) {
-                dhWasOpen = open(dhRef)
-                dhMod = read(dhModPath, false)
-            }
+
+            """);
+        sb.Append(baseline is null ? OpenCurrent : OpenBaseline(baseline));
+        sb.Append("""
             if (!null dhMod) {
                 dhOut += "M"
                 dhField(name(dhMod))
@@ -234,6 +239,123 @@ public static class DxlScripts
                 dhField(description(dhMod))
                 dhOut += "\n"
                 dhReadObjects()
+            }
+            string dhWarn = lastError()
+
+            if (dhBaselineMissing) {
+                dhOut += "ERR\tBASELINE_NOT_FOUND"
+                dhField(dhModPath)
+                dhField(dhWarn)
+                dhOut += "\n"
+            } else if (null dhMod) {
+                dhOut += "ERR\tMODULE_NOT_ACCESSIBLE"
+                dhField(dhModPath)
+                dhField(dhWarn)
+                dhOut += "\n"
+            } else {
+                if (!dhWasOpen) {
+                    close(dhMod, false)
+                }
+                dhOut += "OK\n"
+                if (!null dhWarn && dhWarn != "") {
+                    dhOut += "W\tDXL"
+                    dhField(dhWarn)
+                    dhOut += "\n"
+                }
+            }
+            delete dhAttrNames
+            dhFinish()
+
+            """);
+        return sb.ToString();
+    }
+
+    // Opens the current version read-only and hidden (sets dhWasOpen when it was already open).
+    private const string OpenCurrent = """
+        ModName_ dhRef = module(dhModPath)
+        if (!null dhRef) {
+            dhWasOpen = open(dhRef)
+            dhMod = read(dhModPath, false)
+        }
+
+        """;
+
+    // Opens a baseline read-only and hidden; uses it as it is when it is already loaded.
+    private static string OpenBaseline(DoorsBaseline baseline)
+    {
+        var suffix = baseline.Suffix.Length == 0 ? "null" : ToDxlStringLiteral(baseline.Suffix);
+        return $$"""
+            string dhSuffix = {{suffix}}
+            ModName_ dhRef = module(dhModPath)
+            if (!null dhRef) {
+                Baseline dhB = baseline({{baseline.Major}}, {{baseline.Minor}}, dhSuffix)
+                ModuleVersion dhVer = moduleVersion(dhRef, dhB)
+                if (null dhVer || !baselineExists(dhVer)) {
+                    dhBaselineMissing = true
+                } else {
+                    dhMod = data(dhVer)
+                    if (null dhMod) {
+                        dhMod = load(dhVer, false)
+                    } else {
+                        dhWasOpen = true
+                    }
+                }
+            }
+
+            """;
+    }
+
+    /// <summary>Script listing the baselines of the formal module at <paramref name="moduleFullName"/>.</summary>
+    /// <remarks>
+    /// Opens the current version read-only and hidden (closed again unless it was already open).
+    /// Output: <c>M&lt;TAB&gt;fullName</c>, then per baseline
+    /// <c>B&lt;TAB&gt;major&lt;TAB&gt;minor&lt;TAB&gt;suffix&lt;TAB&gt;annotation&lt;TAB&gt;user&lt;TAB&gt;date&lt;TAB&gt;epochSeconds</c>.
+    /// </remarks>
+    public static string ListBaselines(string moduleFullName)
+    {
+        var path = NormalizePath(moduleFullName);
+        var sb = new StringBuilder(Prelude);
+        sb.Append("string dhModPath = ").Append(ToDxlStringLiteral(path)).Append('\n');
+        sb.Append("""
+            bool dhWasOpen = false
+            Module dhMod = null
+
+            string dhOrEmpty(string s) {
+                if (null s) return ""
+                return s
+            }
+
+            void dhReadBaselines() {
+                Baseline b
+                for b in dhMod do {
+                    Date d = dateOf(b)
+                    dhOut += "B"
+                    dhField(major(b) "")
+                    dhField(minor(b) "")
+                    dhField(dhOrEmpty(suffix(b)))
+                    dhField(dhOrEmpty(annotation(b)))
+                    dhField(dhOrEmpty(user(b)))
+                    if (null d) {
+                        dhField("")
+                        dhField("")
+                    } else {
+                        dhField(stringOf(d))
+                        dhField(intOf(d) "")
+                    }
+                    dhOut += "\n"
+                }
+            }
+
+            noError()
+
+            """);
+        sb.Append(OpenCurrent);
+        sb.Append("""
+            if (!null dhMod) {
+                dhOut += "M"
+                dhField(fullName(dhMod))
+                dhOut += "\n"
+                dhReadBaselines()
             }
             string dhWarn = lastError()
 
@@ -253,7 +375,6 @@ public static class DxlScripts
                     dhOut += "\n"
                 }
             }
-            delete dhAttrNames
             dhFinish()
 
             """);

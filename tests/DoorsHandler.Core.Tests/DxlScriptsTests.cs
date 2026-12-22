@@ -51,6 +51,7 @@ public class DxlScriptsTests
         var scripts = new[]
         {
             DxlScripts.SessionInfo(), DxlScripts.ListItems("/", true), DxlScripts.ReadModule("/P/SRS"),
+            DxlScripts.ListBaselines("/P/SRS"), DxlScripts.ReadModule("/P/SRS", new DoorsBaseline(1, 2, "RC1")),
             LinkScripts.Probe(), LinkScripts.ReadLinks("/P/SRS", support, true), LinkScripts.ReadLinks("/P/SRS", support, false),
             LinkScripts.ReadLinks("/P/SRS", support with { Source = null, SourceModules = false, LinkModule = LinkScripts.NoLinkModule }, true),
         };
@@ -82,7 +83,8 @@ public class DxlScriptsTests
     [Fact]
     public void Scripts_AreAscii_SoTheyWorkWithAnyDoorsCodePage()
     {
-        foreach (var script in new[] { DxlScripts.SessionInfo(), DxlScripts.ListItems("/", true), DxlScripts.ReadModule("/P/SRS"), LinkScripts.Probe() })
+        foreach (var script in new[] { DxlScripts.SessionInfo(), DxlScripts.ListItems("/", true), DxlScripts.ReadModule("/P/SRS"), LinkScripts.Probe(),
+            DxlScripts.ListBaselines("/P/SRS"), DxlScripts.ReadModule("/P/SRS", new DoorsBaseline(1, 0, "")) })
         {
             Assert.All(script, c => Assert.True(c < 128, $"Non-ASCII character '{c}' in DXL script"));
         }

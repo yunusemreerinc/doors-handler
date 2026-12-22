@@ -214,6 +214,190 @@ public class DxlDoorsClientErrorTests
         Assert.False(client.IsConnected);
     }
 
+    // --- Waiting for login on DOORS installations where starting DOORS fails until the user has logged in ---
+
+    private static DoorsException StartFailed(string message = "start failed") => new(DoorsErrorKind.StartFailed, message);
+
+    private static DxlDoorsClient LoginClient(FakeDoorsComputer doors, List<string>? messages = null, int timeoutMs = 10_000) =>
+        new(doors, TimeSpan.FromMilliseconds(timeoutMs), TimeSpan.FromMilliseconds(5))
+        {
+            DoorsAppearTimeout = TimeSpan.FromMilliseconds(100),
+            MainWindowSettleTime = TimeSpan.FromMilliseconds(50),
+            ConnectProgress = messages is null ? null : new SynchronousProgress(messages.Add),
+        };
+
+    private const string Ready = "OK\nS\tjdoe\tdb\t9.7\n";
+
+    [Fact]
+    public async Task Connect_WhenStartFailsDuringLogin_AttachesToTheRunningDoorsWithoutStartingAnother()
+    {
+        var doors = new FakeDoorsComputer { Clients = 1 };
+        doors.OnCall = attempt => attempt.Number < 4 ? throw StartFailed() : Ready;
+        var messages = new List<string>();
+        using var client = LoginClient(doors, messages);
+
+        var session = await client.ConnectAsync();
+
+        Assert.Equal("jdoe", session.UserName);
+        // Only the very first attempt may start DOORS; the rest only attach to the running one.
+        Assert.Equal([true, false, false, false], doors.Attempts.Select(a => a.MayStartDoors));
+        Assert.Contains("Log in to DOORS", Assert.Single(messages));
+        Assert.True(doors.AllowStartingDoors); // restored for later calls
+    }
+
+    [Fact]
+    public async Task Connect_WhenDoorsNeverRegistersAsRunning_AsksAgainOnlyAfterLogin()
+    {
+        var doors = new FakeDoorsComputer { Clients = 1 };
+        doors.OnCall = attempt =>
+        {
+            if (attempt.Number == 5) doors.MainWindow = true; // the user has logged in
+            return attempt.MayStartDoors && attempt.MainWindowShown ? Ready : throw StartFailed();
+        };
+        using var client = LoginClient(doors);
+
+        await client.ConnectAsync();
+
+        var launches = doors.Attempts.Where(a => a.MayStartDoors).ToList();
+        Assert.Equal(2, launches.Count); // the initial one and one after login
+        Assert.True(launches[1].MainWindowShown);
+        Assert.True(doors.Attempts.Count > 5);
+    }
+
+    [Fact]
+    public async Task Connect_WhenAskingAgainStartsASecondDoors_StopsAndSaysSo()
+    {
+        var doors = new FakeDoorsComputer { Clients = 1, MainWindow = true };
+        doors.OnCall = attempt =>
+        {
+            if (attempt.MayStartDoors && attempt.Number > 1) doors.Clients++;
+            throw StartFailed();
+        };
+        using var client = LoginClient(doors);
+
+        var ex = await Assert.ThrowsAsync<DoorsException>(() => client.ConnectAsync());
+
+        Assert.Equal(DoorsErrorKind.SecondDoorsStarted, ex.Kind);
+        Assert.Equal(2, doors.Attempts.Count(a => a.MayStartDoors));
+        Assert.True(doors.AllowStartingDoors);
+    }
+
+    [Fact]
+    public async Task Connect_WithMoreThanOneDoorsRunning_NeverStartsAnother()
+    {
+        var doors = new FakeDoorsComputer { Clients = 2, MainWindow = true };
+        doors.OnCall = _ => throw StartFailed();
+        using var client = LoginClient(doors, timeoutMs: 300);
+
+        var ex = await Assert.ThrowsAsync<DoorsException>(() => client.ConnectAsync());
+
+        Assert.Equal(DoorsErrorKind.Timeout, ex.Kind);
+        Assert.Equal(1, doors.Attempts.Count(a => a.MayStartDoors));
+    }
+
+    [Fact]
+    public async Task Connect_WhenNoDoorsAppears_ReportsWhyStartingFailed()
+    {
+        var doors = new FakeDoorsComputer { Clients = 0 };
+        doors.OnCall = attempt => throw StartFailed($"attempt {attempt.Number}");
+        using var client = LoginClient(doors);
+
+        var ex = await Assert.ThrowsAsync<DoorsException>(() => client.ConnectAsync());
+
+        Assert.Equal(DoorsErrorKind.StartFailed, ex.Kind);
+        Assert.Equal("attempt 1", ex.Message);
+    }
+
+    [Fact]
+    public async Task Connect_WhenDoorsIsClosedBeforeLogin_FailsWithConnectionLost()
+    {
+        var doors = new FakeDoorsComputer { Clients = 1 };
+        doors.OnCall = attempt =>
+        {
+            if (attempt.Number == 3) doors.Clients = 0;
+            throw StartFailed();
+        };
+        using var client = LoginClient(doors);
+
+        var ex = await Assert.ThrowsAsync<DoorsException>(() => client.ConnectAsync());
+
+        Assert.Equal(DoorsErrorKind.ConnectionLost, ex.Kind);
+        Assert.Contains("closed before", ex.Message);
+    }
+
+    [Fact]
+    public async Task Connect_WhenConnectionIsLostAndNoDoorsRuns_FailsAtOnce()
+    {
+        var doors = new FakeDoorsComputer { Clients = 0 };
+        doors.OnCall = _ => throw new DoorsException(DoorsErrorKind.ConnectionLost, "closed");
+        using var client = LoginClient(doors);
+
+        var ex = await Assert.ThrowsAsync<DoorsException>(() => client.ConnectAsync());
+
+        Assert.Equal(DoorsErrorKind.ConnectionLost, ex.Kind);
+        Assert.Single(doors.Attempts);
+    }
+
+    [Fact]
+    public async Task Connect_WhenConnectionIsLostWhileDoorsRuns_WaitsForLogin()
+    {
+        var doors = new FakeDoorsComputer { Clients = 1 };
+        doors.OnCall = attempt => attempt.Number == 1
+            ? throw new DoorsException(DoorsErrorKind.ConnectionLost, "launcher exited")
+            : attempt.Number < 3 ? throw StartFailed() : Ready;
+        using var client = LoginClient(doors);
+
+        await client.ConnectAsync();
+
+        Assert.Equal([true, false, false], doors.Attempts.Select(a => a.MayStartDoors));
+    }
+
+    [Fact]
+    public async Task Connect_CanBeCancelledWhileWaitingForLoginToRunningDoors()
+    {
+        var doors = new FakeDoorsComputer { Clients = 1 };
+        doors.OnCall = _ => throw StartFailed();
+        using var client = LoginClient(doors);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.ConnectAsync(cts.Token));
+        Assert.True(doors.AllowStartingDoors);
+    }
+
+    private sealed record Attempt(int Number, bool MayStartDoors, bool MainWindowShown);
+
+    /// <summary>Simulated computer with DOORS processes; <see cref="OnCall"/> answers each attempt.</summary>
+    private sealed class FakeDoorsComputer : IDxlExecutor, IDoorsStartupControl
+    {
+        public int Clients { get; set; }
+        public bool MainWindow { get; set; }
+        public bool AllowStartingDoors { get; set; } = true;
+        public Func<Attempt, string> OnCall { get; set; } = _ => Ready;
+        public List<Attempt> Attempts { get; } = [];
+
+        public int CountRunningClients() => Clients;
+
+        public bool ClientShowsMainWindow() => MainWindow;
+
+        public Task<string> ExecuteAsync(string dxl, CancellationToken cancellationToken = default)
+        {
+            var attempt = new Attempt(Attempts.Count + 1, AllowStartingDoors, MainWindow);
+            Attempts.Add(attempt);
+            try
+            {
+                return Task.FromResult(OnCall(attempt));
+            }
+            catch (Exception ex)
+            {
+                return Task.FromException<string>(ex);
+            }
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
     private sealed class SequenceExecutor(params Func<Task<string>>[] steps) : IDxlExecutor
     {
         private readonly Queue<Func<Task<string>>> _steps = new(steps);

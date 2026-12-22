@@ -10,18 +10,31 @@ namespace DoorsHandler.Desktop.Doors;
 /// </summary>
 /// <remarks>
 /// Late binding is used so no DOORS type library or interop assembly is needed at build time.
-/// If the DOORS client is not running, Windows starts it and DOORS shows its login dialog;
-/// the call returns once the user has logged in.
+/// If the DOORS client is not running, Windows starts it and DOORS shows its login dialog.
+/// Depending on the installation, the call returns once the user has logged in, or fails while the
+/// login window is still open; <see cref="IDoorsStartupControl"/> lets the client wait for the login
+/// in the second case without starting another DOORS.
 /// Every failure is rethrown as a <see cref="DoorsException"/> whose <see cref="DoorsException.Kind"/>
 /// says why it failed, so the UI can explain it to the user.
 /// </remarks>
-internal sealed class ComDxlExecutor : IDxlExecutor
+internal sealed class ComDxlExecutor : IDxlExecutor, IDoorsStartupControl
 {
     public const string ProgId = "DOORS.Application";
 
     private readonly StaWorker _worker = new("DOORS COM");
     private object? _doors;
     private bool _disposed;
+    private volatile bool _allowStartingDoors = true;
+
+    public bool AllowStartingDoors
+    {
+        get => _allowStartingDoors;
+        set => _allowStartingDoors = value;
+    }
+
+    public int CountRunningClients() => DoorsProcesses.CountRunning();
+
+    public bool ClientShowsMainWindow() => DoorsProcesses.AnyShowsMainWindow();
 
     public Task<string> ExecuteAsync(string dxl, CancellationToken cancellationToken = default)
     {
@@ -31,7 +44,7 @@ internal sealed class ComDxlExecutor : IDxlExecutor
 
     private string Run(string dxl)
     {
-        _doors ??= CreateDoors();
+        _doors ??= AllowStartingDoors ? CreateDoors() : AttachToRunningDoors();
         dynamic doors = _doors;
         try
         {
@@ -72,6 +85,27 @@ internal sealed class ComDxlExecutor : IDxlExecutor
                 $"Could not start or connect to the DOORS client: {ex.Message}",
                 ex);
         }
+    }
+
+    /// <summary>Connects only to a DOORS that has registered itself as running; never starts DOORS.</summary>
+    private static object AttachToRunningDoors()
+    {
+        object? doors;
+        try
+        {
+            doors = DoorsProcesses.GetRunningAutomationObject(ProgId);
+        }
+        catch (Exception ex) when (ex is not DoorsException)
+        {
+            throw new DoorsException(
+                DoorsErrorClassifier.FromHResult(ex.HResult, duringStartup: true),
+                $"Could not connect to the running DOORS client: {ex.Message}",
+                ex);
+        }
+
+        return doors ?? throw new DoorsException(
+            DoorsErrorKind.StartFailed,
+            "The running DOORS client does not accept connections yet (it is starting or waiting for login).");
     }
 
     private void Release()

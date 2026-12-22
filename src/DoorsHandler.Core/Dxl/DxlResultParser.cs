@@ -19,6 +19,25 @@ public static class DxlResultParser
         throw new DoorsException(DoorsErrorKind.ScriptFailed, "DOORS did not return session information.");
     }
 
+    /// <summary>Parses the result of <see cref="DxlScripts.Ping"/>: the session and the echoed text.</summary>
+    public static (DoorsSessionInfo Session, string Echo) ParsePing(string? raw)
+    {
+        DoorsSessionInfo? session = null;
+        string? echo = null;
+        foreach (var fields in ReadLines(raw))
+        {
+            if (fields[0] == "S") session = new DoorsSessionInfo(Field(fields, 1), Field(fields, 2), Field(fields, 3));
+            else if (fields[0] == "E") echo = Field(fields, 1);
+        }
+
+        if (session is null || echo is null)
+        {
+            throw new DoorsException(DoorsErrorKind.ScriptFailed, "DOORS did not return the expected test answer.");
+        }
+
+        return (session, echo);
+    }
+
     public static DoorsListing ParseListing(string? raw)
     {
         var items = new List<DoorsItem>();

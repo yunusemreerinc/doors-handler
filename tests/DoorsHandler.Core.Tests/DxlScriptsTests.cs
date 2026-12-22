@@ -52,6 +52,7 @@ public class DxlScriptsTests
         {
             DxlScripts.SessionInfo(), DxlScripts.ListItems("/", true), DxlScripts.ReadModule("/P/SRS"),
             DxlScripts.ListBaselines("/P/SRS"), DxlScripts.ReadModule("/P/SRS", new DoorsBaseline(1, 2, "RC1")),
+            DxlScripts.Ping("a { ( \" } text"),
             LinkScripts.Probe(), LinkScripts.ReadLinks("/P/SRS", support, true), LinkScripts.ReadLinks("/P/SRS", support, false),
             LinkScripts.ReadLinks("/P/SRS", support with { Source = null, SourceModules = false, LinkModule = LinkScripts.NoLinkModule }, true),
         };

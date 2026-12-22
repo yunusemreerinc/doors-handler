@@ -1,3 +1,4 @@
+using DoorsHandler.Core.Diagnostics;
 using DoorsHandler.Core.Dxl;
 
 namespace DoorsHandler.Core;
@@ -5,7 +6,7 @@ namespace DoorsHandler.Core;
 /// <summary>
 /// Offline client with a small sample database, for trying the UI on machines without DOORS.
 /// </summary>
-public sealed class DemoDoorsClient : IDoorsClient
+public sealed class DemoDoorsClient : IDoorsClient, IDoorsDiagnostics
 {
     private static readonly DoorsItem[] Database =
     [
@@ -29,6 +30,25 @@ public sealed class DemoDoorsClient : IDoorsClient
     ];
 
     public bool IsConnected { get; private set; }
+
+    public int ExecutionCycleLimit => 0;
+
+    public async Task<DoorsPing> PingAsync(string text, CancellationToken cancellationToken = default)
+    {
+        if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
+        await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+        return new DoorsPing(new DoorsSessionInfo("demo", "Demo Database", "9.7 (demo)"), text, TimeSpan.FromMilliseconds(50));
+    }
+
+    public async Task<DxlSupport> CheckDxlSupportAsync(CancellationToken cancellationToken = default)
+    {
+        if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
+        await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+        return new DxlSupport(
+            new FigureApiSupport(OleFigureApi.ExportPicturePng, Pictures: true, Details: string.Empty),
+            new LinkApiSupport(LinkScripts.TargetVariants[0].Code, LinkScripts.SourceVariants[0].Code,
+                LinkScripts.LinkModuleVariants[0].Code, SourceModules: true, Details: string.Empty));
+    }
 
     public async Task<DoorsSessionInfo> ConnectAsync(CancellationToken cancellationToken = default)
     {

@@ -1,9 +1,10 @@
+using DoorsHandler.Core.Diagnostics;
 using DoorsHandler.Core.Dxl;
 
 namespace DoorsHandler.Core;
 
 /// <summary><see cref="IDoorsClient"/> that talks to DOORS by running DXL through an <see cref="IDxlExecutor"/>.</summary>
-public sealed class DxlDoorsClient : IDoorsClient
+public sealed class DxlDoorsClient : IDoorsClient, IDoorsDiagnostics
 {
     /// <summary>Default time to wait for DOORS to start and for the user to log in.</summary>
     public static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromMinutes(5);
@@ -286,6 +287,24 @@ public sealed class DxlDoorsClient : IDoorsClient
         // No timeout: large modules legitimately take long to read. The user can cancel.
         var raw = await RunAsync(DxlScripts.ReadModule(moduleFullName), cancellationToken).ConfigureAwait(false);
         return DxlResultParser.ParseModuleContent(raw);
+    }
+
+    public async Task<DoorsPing> PingAsync(string text, CancellationToken cancellationToken = default)
+    {
+        EnsureConnected();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var raw = await RunAsync(DxlScripts.Ping(text), cancellationToken).ConfigureAwait(false);
+        watch.Stop();
+        var (session, echo) = DxlResultParser.ParsePing(raw);
+        return new DoorsPing(session, echo, watch.Elapsed);
+    }
+
+    public async Task<DxlSupport> CheckDxlSupportAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureConnected();
+        _figureSupport ??= DxlResultParser.ParseFigureProbe(await RunAsync(FigureScripts.Probe(), cancellationToken).ConfigureAwait(false));
+        _linkSupport ??= DxlResultParser.ParseLinkProbe(await RunAsync(LinkScripts.Probe(), cancellationToken).ConfigureAwait(false));
+        return new DxlSupport(_figureSupport, _linkSupport);
     }
 
     public async Task<DoorsBaselineList> ListBaselinesAsync(string moduleFullName, CancellationToken cancellationToken = default)

@@ -7,6 +7,8 @@ using System.Windows.Data;
 using System.Windows.Input;
 using DoorsHandler.Core;
 using DoorsHandler.Core.Dxl;
+using DoorsHandler.Core.Export;
+using DoorsHandler.Core.Quality;
 using DoorsHandler.Desktop.Doors;
 using DoorsHandler.Desktop.Mvvm;
 using DoorsHandler.Desktop.Theming;
@@ -100,7 +102,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         BrowseIntoCommand = new AsyncRelayCommand(BrowseIntoAsync,
             () => IsConnected && !IsBusy && SelectedItem is { IsModule: false });
         GoUpCommand = new AsyncRelayCommand(GoUpAsync, () => IsConnected && !IsBusy && RootPath.Trim() is not ("" or "/"));
-        ExportJsonCommand = new AsyncRelayCommand(ExportJsonAsync,
+        ExportModulesCommand = new AsyncRelayCommand(ExportModulesAsync,
+            () => IsConnected && !IsBusy && SelectedFormalModules.Count > 0);
+        CheckQualityCommand = new AsyncRelayCommand(CheckQualityAsync,
             () => IsConnected && !IsBusy && SelectedFormalModules.Count > 0);
         RetryCommand = new AsyncRelayCommand(RetryAsync, () => Error is not null && !IsBusy);
         CopyErrorCommand = new RelayCommand(_ => CopyError(), _ => Error is not null);
@@ -170,7 +174,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand CopyPathCommand { get; }
     public ICommand BrowseIntoCommand { get; }
     public ICommand GoUpCommand { get; }
-    public ICommand ExportJsonCommand { get; }
+    public ICommand ExportModulesCommand { get; }
+    public ICommand CheckQualityCommand { get; }
     public ICommand RetryCommand { get; }
     public ICommand CopyErrorCommand { get; }
     public ICommand DismissErrorCommand { get; }
@@ -270,18 +275,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             SelectedFormalModules = value.Where(i => i.Type == DoorsItemType.Formal).ToList();
             OnPropertyChanged();
             OnPropertyChanged(nameof(SelectedFormalModules));
-            OnPropertyChanged(nameof(ExportJsonText));
+            OnPropertyChanged(nameof(ExportModulesText));
+            OnPropertyChanged(nameof(CheckQualityText));
         }
     }
 
     /// <summary>Only formal modules have objects to export.</summary>
     public IReadOnlyList<DoorsItem> SelectedFormalModules { get; private set; } = [];
 
-    public string ExportJsonText => SelectedFormalModules.Count switch
+    public string ExportModulesText => SelectedFormalModules.Count switch
     {
-        0 => "Export selected modules to JSON…",
-        1 => "Export selected module to JSON…",
-        var n => $"Export {n} selected modules to JSON…",
+        0 or 1 => "Export module…",
+        var n => $"Export {n} modules…",
+    };
+
+    public string CheckQualityText => SelectedFormalModules.Count switch
+    {
+        0 or 1 => "Check quality…",
+        var n => $"Check quality of {n} modules…",
     };
 
     // Cached in RefreshView(): command CanExecute checks read it very often.
@@ -410,20 +421,36 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Reads the selected formal modules from DOORS and saves their objects as one JSON file.</summary>
-    private async Task ExportJsonAsync()
+    /// <summary>
+    /// Reads the selected formal modules from DOORS and saves their objects as one JSON file, Excel
+    /// workbook or HTML report (the user picks the format in the save dialog).
+    /// </summary>
+    private async Task ExportModulesAsync()
     {
         var modules = SelectedFormalModules.ToList();
         if (modules.Count == 0 || _client is null) return;
         var skipped = SelectedItems.Count - modules.Count;
 
+        var lastFormat = _settings.ExportFormat;
         var dialog = new SaveFileDialog
         {
-            Title = "Export module contents as JSON",
-            Filter = "JSON file (*.json)|*.json",
-            FileName = $"{SafeFileName(modules.Count == 1 ? modules[0].Name : "doors_modules")}_{DateTime.Now:yyyyMMdd_HHmm}.json",
+            Title = "Export module contents",
+            // Same order as ModuleExportFormat, so FilterIndex - 1 is the format.
+            Filter = "JSON file (*.json)|*.json|Excel workbook (*.xlsx)|*.xlsx|HTML report (*.html)|*.html",
+            FilterIndex = (int)lastFormat + 1,
+            FileName = $"{SafeFileName(modules.Count == 1 ? modules[0].Name : "doors_modules")}_{DateTime.Now:yyyyMMdd_HHmm}{lastFormat.Extension()}",
         };
         if (dialog.ShowDialog() != true) return;
+
+        // The file name decides; the chosen file type only when the name has no known extension.
+        var path = dialog.FileName;
+        var format = ModuleExportFormats.FromPath(path) ?? (ModuleExportFormat)Math.Clamp(dialog.FilterIndex - 1, 0, 2);
+        if (ModuleExportFormats.FromPath(path) is null) path += format.Extension();
+        if (format != lastFormat)
+        {
+            _settings.ExportFormat = format;
+            _settings.Save();
+        }
 
         IsBusy = true;
         Error = null;
@@ -434,10 +461,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         FigureExportOptions? figures = null;
         try
         {
-            // Figures go to "<json name>_figures" next to the JSON file, one sub-folder per module.
+            // Figures go to "<file name>_figures" next to the exported file, one sub-folder per module.
             if (IncludeFigures)
             {
-                figures = FigureExportOptions.ForJsonFile(dialog.FileName, FigureConverter.ToPng);
+                figures = FigureExportOptions.ForJsonFile(path, FigureConverter.ToPng);
             }
 
             var results = await ModuleJsonExporter.ReadModulesAsync(_client, modules, progress, _operationCts.Token, figures);
@@ -448,7 +475,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 // Nothing useful to save: explain the (first) reason instead of writing an empty file.
                 figures?.DeleteFolder();
                 ReportError(results.Count == 1 ? "Could not export the module" : "Could not export the modules",
-                    failed[0].Error!, retry: ExportJsonAsync);
+                    failed[0].Error!, retry: ExportModulesAsync);
                 return;
             }
 
@@ -458,10 +485,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 figures.DeleteFolder();
             }
 
-            await ModuleJsonExporter.WriteAsync(dialog.FileName, results, _session, DateTimeOffset.Now, _operationCts.Token,
-                figuresFolder: figureCount > 0 ? figures!.RelativeRoot : null);
+            var writeWarnings = await ModuleExportFormats.WriteAsync(format, path, results, _session, DateTimeOffset.Now,
+                _operationCts.Token, figuresFolder: figureCount > 0 ? figures!.RelativeRoot : null);
 
             Warnings.Clear();
+            foreach (var w in writeWarnings) Warnings.Add(w);
             foreach (var f in failed) Warnings.Add($"'{f.Module.FullName}' could not be exported: {f.Error!.Message}");
             foreach (var r in results.Where(r => r.Succeeded))
             {
@@ -472,10 +500,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             var objects = results.Sum(r => r.Content?.Objects.Count ?? 0);
             var counts = figures is null ? $"{objects} objects" : $"{objects} objects, {figureCount} figures";
-            var summary = $"Exported {results.Count - failed.Count} module(s) ({counts}) to {dialog.FileName}";
+            var summary = $"Exported {results.Count - failed.Count} module(s) ({counts}) to {path}";
             if (figureCount > 0) summary += $" · figures in the '{figures!.RelativeRoot}' folder";
             if (failed.Count > 0) summary += $" · {failed.Count} module(s) could not be exported (see warnings)";
             if (results.Any(r => r.FigureWarnings.Count > 0)) summary += " · some figures could not be saved (see warnings)";
+            if (writeWarnings.Count > 0) summary += " · some values had to be shortened (see warnings)";
             if (skipped > 0) summary += $" · {skipped} item(s) skipped because they are not formal modules";
             StatusText = summary;
         }
@@ -493,13 +522,90 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 Disconnect();
             }
 
-            ReportError(lost ? "Connection to DOORS lost" : "Could not export the modules", ex, retry: ExportJsonAsync);
+            ReportError(lost ? "Connection to DOORS lost" : "Could not export the modules", ex, retry: ExportModulesAsync);
         }
         finally
         {
             _operationCts.Dispose();
             _operationCts = null;
             IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Reads the selected formal modules from DOORS and checks their objects against the quality
+    /// rules; the results open in their own window, where other rules can be applied without
+    /// reading DOORS again.
+    /// </summary>
+    private async Task CheckQualityAsync()
+    {
+        var modules = SelectedFormalModules.ToList();
+        if (modules.Count == 0 || _client is null) return;
+
+        IsBusy = true;
+        Error = null;
+        _operationCts = new CancellationTokenSource();
+        var progress = new Progress<ModuleExportProgress>(p =>
+            StatusText = $"Reading module {p.Index} of {p.Total} for the quality check: {p.ModuleFullName}…");
+        try
+        {
+            var results = await ModuleJsonExporter.ReadModulesAsync(_client, modules, progress, _operationCts.Token);
+            var failed = results.Where(r => !r.Succeeded).ToList();
+            if (failed.Count == results.Count)
+            {
+                ReportError(results.Count == 1 ? "Could not read the module" : "Could not read the modules",
+                    failed[0].Error!, retry: CheckQualityAsync);
+                return;
+            }
+
+            Warnings.Clear();
+            foreach (var f in failed) Warnings.Add($"'{f.Module.FullName}' could not be read for the quality check: {f.Error!.Message}");
+            RefreshView();
+
+            var (profile, profileProblem) = LoadQualityProfile();
+            var window = new QualityWindow(new QualityViewModel(
+                results.Where(r => r.Succeeded).Select(r => r.Content!).ToList(), profile, _settings, profileProblem))
+            {
+                Owner = Application.Current.MainWindow,
+            };
+            window.Show();
+            StatusText = $"Quality check: {window.ViewModel.Report.Summary}"
+                + (failed.Count > 0 ? $" · {failed.Count} module(s) could not be read (see warnings)" : string.Empty);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "Quality check cancelled.";
+        }
+        catch (Exception ex)
+        {
+            var lost = ex is DoorsException { Kind: DoorsErrorKind.ConnectionLost };
+            if (lost)
+            {
+                Disconnect();
+            }
+
+            ReportError(lost ? "Connection to DOORS lost" : "Could not check the modules", ex, retry: CheckQualityAsync);
+        }
+        finally
+        {
+            _operationCts.Dispose();
+            _operationCts = null;
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>The rules file the user loaded last time, or the built-in rules if there is none or it no longer loads.</summary>
+    private (QualityProfile Profile, string? Problem) LoadQualityProfile()
+    {
+        if (string.IsNullOrWhiteSpace(_settings.QualityRulesPath)) return (QualityProfile.BuiltIn, null);
+        try
+        {
+            return (QualityProfile.Load(_settings.QualityRulesPath), null);
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
+        {
+            return (QualityProfile.BuiltIn,
+                $"The rules file {_settings.QualityRulesPath} could not be loaded ({ex.Message}); the built-in rules were used.");
         }
     }
 

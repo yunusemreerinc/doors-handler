@@ -17,6 +17,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The sample rules file must stay loadable. -->
+    <None Include="..\..\samples\quality-rules.example.xml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\DoorsHandler.Core\DoorsHandler.Core.csproj" />
   </ItemGroup>
 

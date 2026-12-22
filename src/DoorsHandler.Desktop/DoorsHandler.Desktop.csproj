@@ -13,7 +13,7 @@
       App version in X.YY format (0.01, 0.02, ... 0.99, 1.00, ...). This is the only place to change it.
       It is shown in the window title and as "Product version" in the .exe's file properties.
     -->
-    <AppVersion>0.02</AppVersion>
+    <AppVersion>0.03</AppVersion>
     <!-- Icon of the .exe (Explorer, taskbar, Start menu). Sources: Assets/AppIcon.svg and AppIcon-small.svg. -->
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
@@ -40,6 +40,11 @@
   <ItemGroup>
     <!-- Same icon embedded for the window title bar. -->
     <Resource Include="Assets\AppIcon.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Licence notices of the libraries shipped with the app. -->
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

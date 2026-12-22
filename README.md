@@ -10,7 +10,8 @@ A Windows desktop app (WPF, .NET 8) that connects to the IBM DOORS (Classic, 9.x
 - Lists **formal, link and descriptive** modules, starting from a chosen folder or project (or `/` for the whole database), optionally including subfolders.
 - Filter by type (all modules / formal / link / descriptive / folders) and search by name, path, description or unique ID as you type.
 - Double-click a folder or project to open it, or a module to copy its full path; `↑` goes up one folder.
-- **Export the contents of selected modules as JSON**: select one or more formal modules with Ctrl/Shift; each module is opened read-only in DOORS and all its objects (heading, text, level, parent, created/modified info and user-defined attributes) are written to a single JSON file. See below.
+- **Export the contents of selected modules** as one **JSON** file, **Excel** workbook or **HTML** report: select one or more formal modules with Ctrl/Shift; each module is opened read-only in DOORS and all its objects (heading, text, level, parent, created/modified info and user-defined attributes) are exported, optionally with their figures. See below.
+- **Quality check**: checks every object of the selected modules against quality rules (missing content, vague wording such as *TBD* or *should*, several requirements in one object, or your own rules from a rules file) and lists the findings, which you can save as Excel or CSV. See below.
 - Export the visible list as CSV (UTF-8 with BOM so Excel shows non-ASCII characters correctly; the column separator follows the Windows list separator, so Excel splits the columns).
 - Folders you have no access to don't stop the scan; they are reported as warnings.
 - If connecting or listing fails, an error banner explains **what happened**, **why** and **what to do**, with *Retry*, *Copy details* (to send to your support team) and technical details (HRESULT, privileges, architecture).
@@ -60,12 +61,22 @@ In Visual Studio, open `DoorsHandler.sln` and set **DoorsHandler.Desktop** as th
 3. To list somewhere else, change the path and list again, or double-click a folder in the list.
 4. Scanning the whole tree of a large database can take a while; untick *Include subfolders* to list only the contents of that folder.
 
-## JSON export
+## Module export (JSON, Excel, HTML)
 
 1. Select one or more **formal** modules in the list (Ctrl for individual rows, Shift for a range, Ctrl+A for all).
 2. Leave **Include figures** ticked to also save the modules' figures (see *Figures* below), or untick it for text only. The choice is remembered.
-3. Click **Export selected modules to JSON…** (also in the right-click menu) and choose a file name.
+3. Click **Export module…** (also in the right-click menu), choose the file type (*JSON file*, *Excel workbook* or *HTML report*) and a file name. The type you chose is offered first next time.
 4. Modules are read one by one; the status bar shows which module is being read, and *Cancel* stops the export (no file is written if you cancel).
+
+The formats:
+
+| Format | Contents | Use it for |
+| --- | --- | --- |
+| JSON (`.json`) | Every module with all objects and attributes, exactly as read (format below) | Other programs and scripts |
+| Excel (`.xlsx`) | A *Modules* sheet (one row per module, with its status), then one sheet per module: one row per object, the system attributes first, then the module's own attributes, and a *Figures* column with the figure files. Header rows are frozen and have filters | Reviewing, sorting and filtering in Excel |
+| HTML (`.html`) | One page: a contents list, then each module as a document (headings and text indented by level, attributes under each object, figures shown inline). Follows the light/dark setting of the browser and prints one module per page | Reading, sharing and printing |
+
+Excel keeps at most 32,767 characters per cell and 1,048,576 rows per sheet. Longer values are shortened (marked *…[shortened]*) and listed under warnings; use JSON when you need them complete. The HTML report runs no scripts and loads nothing from the internet.
 
 Behaviour:
 
@@ -146,6 +157,51 @@ In the JSON, `figuresFolder` names that folder, and each object with figures lis
 - A figure that can't be saved doesn't stop the export; it is listed under warnings and in the module's `warnings` in the JSON.
 - The DXL functions for saving pictures differ between DOORS versions. Before exporting figures, the app asks DOORS which of the functions it knows compile, without running anything, and uses those. If none work, the text is still exported and a warning lists DOORS' messages. Send those to your support team, so figure export can be adapted to your DOORS version.
 
+## Quality check
+
+1. Select one or more formal modules and click **Check quality…** (also in the right-click menu).
+2. The modules are read from DOORS (read-only, like the export), then every object is checked against the rules. The results open in their own window; the main window stays usable.
+3. In the results window, filter by *Errors*, *Warnings*, *Information* or *Rules not applied*, or search. **Save report…** saves an Excel workbook (findings, a summary and the rules used) or a CSV file.
+4. **Load rules file…** applies your own rules and **Use built-in rules** goes back. Both check the modules again **without reading DOORS again**. The rules file you load is remembered for the next check.
+
+The built-in rules:
+
+| Rule | Severity | Checks |
+| --- | --- | --- |
+| `CONTENT` | Error | Every object has a heading or text |
+| `VAGUE-WORDS` | Warning | Requirement text has no placeholders or vague words: TBD, TBC, TBA, should, appropriate, adequate, as required, if possible, etc, and/or |
+| `ONE-REQUIREMENT` | Information | Requirement text has at most one "shall", so each requirement can be verified on its own |
+
+### Rules files
+
+A rules file is XML. [`samples/quality-rules.example.xml`](samples/quality-rules.example.xml) shows every option. DoorsIntegration's quality profiles (`scripts/quality/*.xml` there) load unchanged.
+
+```xml
+<qualityProfile name="Team review rules" revision="1">
+  <rule id="PRIORITY" severity="Error" kind="Enumeration" appliesTo="Requirements">
+    <field>Priority</field>
+    <allowed>High</allowed><allowed>Medium</allowed><allowed>Low</allowed>
+  </rule>
+</qualityProfile>
+```
+
+| `kind` | Finding when | Settings |
+| --- | --- | --- |
+| `RequiredAny` | all of the named attributes are empty | |
+| `RequiredAll` | any of the named attributes is empty | |
+| `PatternAbsent` | an attribute contains text matching `pattern` (a .NET regular expression, matched ignoring case) | `pattern` |
+| `Enumeration` | a non-empty value is not one of the `<allowed>` values (case-sensitive) | `<allowed>` elements |
+| `NumericRange` | a non-empty value is not a number from `minimum` to `maximum` | `minimum`, `maximum` |
+| `Date` (or `UtcDate`) | a non-empty value is not a date | |
+| `Freshness` | a non-empty value is not a date, is in the future, or is more than `maxAgeDays` days ago | `maxAgeDays` |
+
+Every rule needs `id`, `severity` (`Error`, `Warning` or `Information`), `kind` and at least one `<field>`: an attribute name as in DOORS, e.g. `Object Text`, `Object Heading`, `Created On` or a module's own attribute such as `Priority`. Optional: `appliesTo` (`AllObjects` (default), `Requirements` = objects with text, or `Headings` = objects with a heading) and `description` (shown in the results window and the report).
+
+- If a module doesn't have an attribute a rule names, the rule is reported once for that module as *Not checked* instead of failing every object.
+- A broken rule (e.g. an invalid pattern) is reported as *Rule error*; it never counts as passed.
+- Dates are read in DOORS' formats (e.g. `1 December 2026`), ISO format (`2026-12-01`) and the Windows date format.
+- Findings support a review. They are not a compliance or certification assessment.
+
 ## How it works
 
 The DOORS client provides a COM automation server called `DOORS.Application`. The app attaches to it with late binding, so building it needs no DOORS type library or interop DLL:
@@ -167,11 +223,15 @@ src/
     DemoDoorsClient.cs        Sample data for trying the app without DOORS
     CsvExporter.cs            CSV export
     ModuleJsonExporter.cs     Reads module contents and writes JSON
+    Export/                   Excel (ModuleExcelExporter) and HTML (ModuleHtmlExporter) export
+    Quality/                  Quality rules, rules files, checker and report writer
   DoorsHandler.Desktop/     WPF app
     Doors/ComDxlExecutor.cs   DOORS COM bridge (DOORS.Application)
     Doors/StaWorker.cs        Separate STA thread for COM calls
     ViewModels/MainViewModel.cs
+    ViewModels/QualityViewModel.cs
     MainWindow.xaml
+    QualityWindow.xaml        Quality check results
     Themes/                   Light.xaml / Dark.xaml colour palettes, Controls.xaml control styles
     Theming/ThemeManager.cs   Theme switching, following the Windows setting, dark title bar
 tests/
@@ -195,7 +255,7 @@ When something fails, the app classifies the cause itself and shows it in the er
 | Connection lost | DOORS was closed or crashed after connecting | Restart DOORS, then *Retry*. |
 | DOORS could not run the command | The DXL script failed or returned an empty response; a DXL error window may have opened in DOORS | Note the error text and send it to your support team with *Copy details*. |
 | Folder not found | The root folder path is wrong, or you can't see that folder | Check the path (format `/Project/Folder`), or enter `/`. |
-| Module could not be opened | During JSON export: the module was deleted, you have no read access, or it is locked exclusively | Refresh the list and try again, or check your access in DOORS. |
+| Module could not be opened | During export or quality check: the module was deleted, you have no read access, or it is locked exclusively | Refresh the list and try again, or check your access in DOORS. |
 
 The *Technical details* section shows the time, the error kind, the HRESULT, whether the app is 32- or 64-bit, and whether it runs as administrator.
 

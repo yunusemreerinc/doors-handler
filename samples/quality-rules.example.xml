@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Example quality rules for DOORS Handler ("Check quality…" > "Load rules file…").
+  Copy this file and adapt the attribute names and values to your modules.
+  Findings support a review; they are not a compliance or certification assessment.
+-->
+<qualityProfile name="Example review rules" revision="1">
+
+  <!-- Every object needs a heading or text. -->
+  <rule id="CONTENT" severity="Error" kind="RequiredAny" description="Every object has a heading or text.">
+    <field>Object Heading</field>
+    <field>Object Text</field>
+  </rule>
+
+  <!-- Placeholders and vague words in requirement text (regular expression, matched ignoring case). -->
+  <rule id="VAGUE-WORDS" severity="Warning" kind="PatternAbsent" appliesTo="Requirements"
+        pattern="\b(TBD|TBC|should|appropriate|adequate|as required|if possible|etc)\b"
+        description="Requirement text avoids placeholders and vague wording.">
+    <field>Object Text</field>
+  </rule>
+
+  <!-- Requirements must have a priority from this list (case-sensitive). -->
+  <rule id="PRIORITY" severity="Error" kind="Enumeration" appliesTo="Requirements"
+        description="Every requirement has a known priority.">
+    <field>Priority</field>
+    <allowed>High</allowed>
+    <allowed>Medium</allowed>
+    <allowed>Low</allowed>
+  </rule>
+
+  <!-- Requirements need a verification method and a status. -->
+  <rule id="VERIFICATION" severity="Warning" kind="RequiredAll" appliesTo="Requirements"
+        description="Every requirement says how it is verified and what its status is.">
+    <field>Verification Method</field>
+    <field>Status</field>
+  </rule>
+
+  <!-- A numeric attribute within a range. -->
+  <rule id="EFFORT" severity="Information" kind="NumericRange" minimum="1" maximum="13" appliesTo="Requirements"
+        description="Effort estimates are between 1 and 13.">
+    <field>Effort</field>
+  </rule>
+
+  <!-- Objects should have been changed within the last two years. -->
+  <rule id="STALE" severity="Information" kind="Freshness" maxAgeDays="730"
+        description="Objects were changed within the last two years.">
+    <field>Last Modified On</field>
+  </rule>
+
+</qualityProfile>

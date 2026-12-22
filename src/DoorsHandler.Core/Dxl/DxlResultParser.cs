@@ -169,6 +169,43 @@ public static class DxlResultParser
         return new DoorsModuleLinks(fullName, links, warnings);
     }
 
+    /// <summary>Parses the result of <see cref="DxlScripts.ListBaselines"/>; baselines are returned oldest first.</summary>
+    public static DoorsBaselineList ParseBaselines(string? raw)
+    {
+        string? fullName = null;
+        var baselines = new List<DoorsBaseline>();
+        var warnings = new List<string>();
+        foreach (var fields in ReadLines(raw))
+        {
+            switch (fields[0])
+            {
+                case "M":
+                    fullName = Field(fields, 1);
+                    break;
+                case "B":
+                    var epoch = Field(fields, 7).Trim();
+                    DateTimeOffset? created = long.TryParse(epoch, System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds > 0
+                        ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+                        : null;
+                    baselines.Add(new DoorsBaseline(Int(Field(fields, 1)), Int(Field(fields, 2)), Field(fields, 3),
+                        Field(fields, 4), Field(fields, 5), created, Field(fields, 6)));
+                    break;
+                case "W":
+                    warnings.Add(DescribeWarning(Field(fields, 1), Field(fields, 2)));
+                    break;
+            }
+        }
+
+        if (fullName is null)
+        {
+            throw new DoorsException(DoorsErrorKind.ScriptFailed, "DOORS did not return module information.");
+        }
+
+        var ordered = baselines.OrderBy(b => b.Major).ThenBy(b => b.Minor).ThenBy(b => b.Suffix, StringComparer.Ordinal).ToList();
+        return new DoorsBaselineList(fullName, ordered, warnings);
+    }
+
     /// <summary><c>checkDXL</c> returns nothing, or only warnings (<c>-W-</c>), for code that compiles.</summary>
     private static bool CompiledCleanly(string messages) =>
         string.IsNullOrWhiteSpace(messages) || (messages.Contains("-W-") && !messages.Contains("-E-"));
@@ -253,6 +290,7 @@ public static class DxlResultParser
                         {
                             "ROOT_NOT_FOUND" => DoorsErrorKind.RootNotFound,
                             "MODULE_NOT_ACCESSIBLE" => DoorsErrorKind.ModuleNotAccessible,
+                            "BASELINE_NOT_FOUND" => DoorsErrorKind.ModuleNotAccessible,
                             _ => DoorsErrorKind.ScriptFailed,
                         },
                         DescribeError(code, Field(fields, 2), Field(fields, 3)));
@@ -278,6 +316,7 @@ public static class DxlResultParser
         "MODULE_NOT_ACCESSIBLE" => string.IsNullOrWhiteSpace(doorsMessage)
             ? $"Module '{detail}' could not be opened (not found, or no read access)."
             : $"Module '{detail}' could not be opened: {doorsMessage.Trim()}",
+        "BASELINE_NOT_FOUND" => $"The selected baseline of module '{detail}' was not found, or you do not have access to it.",
         _ => string.IsNullOrEmpty(detail) ? $"DOORS error: {code}" : $"DOORS error ({code}): {detail}",
     };
 

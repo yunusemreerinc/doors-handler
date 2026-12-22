@@ -102,6 +102,76 @@ public sealed class DemoDoorsClient : IDoorsClient
         return new DoorsModuleContent(module.Name, module.FullName, module.Description, definitions, objects, []);
     }
 
+    /// <summary>Sample baselines: three for the system requirements, one for the software requirements.</summary>
+    private static IReadOnlyList<DoorsBaseline> DemoBaselines(string fullName) => fullName switch
+    {
+        SystemRequirements =>
+        [
+            new(1, 0, "", "Initial release", "demo", new DateTimeOffset(2026, 3, 2, 9, 30, 0, TimeSpan.Zero)),
+            new(1, 1, "", "After customer review", "demo", new DateTimeOffset(2026, 6, 15, 14, 5, 0, TimeSpan.Zero)),
+            new(2, 0, "RC1", "Release candidate", "demo", new DateTimeOffset(2026, 10, 1, 8, 0, 0, TimeSpan.Zero)),
+        ],
+        Project + "/01 Requirements/Software Requirements" =>
+        [
+            new(1, 0, "", "First issue", "demo", new DateTimeOffset(2026, 4, 20, 11, 0, 0, TimeSpan.Zero)),
+        ],
+        _ => [],
+    };
+
+    public async Task<DoorsBaselineList> ListBaselinesAsync(string moduleFullName, CancellationToken cancellationToken = default)
+    {
+        if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
+        await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+        var module = FindModule(moduleFullName);
+        return new DoorsBaselineList(module.FullName, DemoBaselines(module.FullName), []);
+    }
+
+    /// <summary>
+    /// The demo history, going back from the current version: after 2.0 RC1 object 15 was added
+    /// and object 16 deleted; after 1.1 the text of object 7 and the priority of object 4 changed;
+    /// after 1.0 object 10 was added, the text of object 8 changed and object 12 moved to chapter 3.
+    /// </summary>
+    public async Task<DoorsModuleContent> ReadBaselineAsync(string moduleFullName, DoorsBaseline baseline, CancellationToken cancellationToken = default)
+    {
+        if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
+        await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+
+        var module = FindModule(moduleFullName);
+        var baselines = DemoBaselines(module.FullName);
+        var stage = baselines.ToList().FindIndex(b => b.IsSameVersion(baseline));
+        if (stage < 0)
+        {
+            throw new DoorsException(DoorsErrorKind.ModuleNotAccessible,
+                $"The selected baseline of module '{module.FullName}' was not found, or you do not have access to it.");
+        }
+
+        var current = Content(module);
+        var objects = current.Objects.Where(o => o.AbsoluteNumber != 15 && !(stage == 0 && o.AbsoluteNumber == 10)).ToList();
+        DoorsObject Change(DoorsObject o) => o.AbsoluteNumber switch
+        {
+            7 when stage <= 1 => o with { Text = o.Text.Replace("100 ms", "200 ms", StringComparison.Ordinal) },
+            4 when stage <= 1 => o with { Attributes = new Dictionary<string, string>(o.Attributes) { ["Priority"] = "High" } },
+            8 when stage == 0 => o with { Text = "The system should log errors." },
+            12 when stage == 0 => o with { ParentAbsoluteNumber = 6 },
+            _ => o,
+        };
+        objects = objects.Select(Change).ToList();
+        var prefix = string.IsNullOrEmpty(module.Description) ? "REQ" : module.Description;
+        var deleted = new DoorsObject(16, $"{prefix}-16", 2, 11, string.Empty, "The system shall support diagnostics over CAN.",
+            "demo", "01.10.2026", "demo", "01.10.2026",
+            new Dictionary<string, string> { ["Priority"] = "Low", ["Status"] = "Draft", ["Verification Method"] = "Test" });
+        objects.Add(deleted);
+        if (stage == 0)
+        {
+            // Object 12 was in chapter 2 then, after object 10's place.
+            var twelve = objects.Single(o => o.AbsoluteNumber == 12);
+            objects.Remove(twelve);
+            objects.Insert(objects.FindIndex(o => o.AbsoluteNumber == 11), twelve);
+        }
+
+        return current with { Objects = objects };
+    }
+
     private const string Project = "/Vehicle Project";
     private const string SystemRequirements = Project + "/01 Requirements/System Requirements";
     private const string DerivationLinks = Project + "/Derivation Links";

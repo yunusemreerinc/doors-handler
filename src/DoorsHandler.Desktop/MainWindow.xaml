@@ -18,6 +18,7 @@
             <RowDefinition Height="Auto" />  <!-- connection -->
             <RowDefinition Height="Auto" />  <!-- root folder -->
             <RowDefinition Height="Auto" />  <!-- filter -->
+            <RowDefinition Height="Auto" />  <!-- module actions -->
             <RowDefinition Height="*" />     <!-- module list -->
             <RowDefinition Height="Auto" />  <!-- warnings -->
             <RowDefinition Height="Auto" />  <!-- error banner -->
@@ -99,16 +100,6 @@
             <TextBlock DockPanel.Dock="Left" Text="Show:" Style="{StaticResource BarLabel}" />
             <ComboBox DockPanel.Dock="Left" Width="190"
                       ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}" />
-            <Button DockPanel.Dock="Right" Content="{Binding TraceabilityText}" Command="{Binding TraceabilityCommand}"
-                    ToolTip="Reads the selected formal modules and their links from DOORS and shows which requirements are covered by links (e.g. derived from a system requirement, verified by a test). Linked modules are opened read-only. Use Ctrl or Shift to select several modules." />
-            <Button DockPanel.Dock="Right" Content="{Binding CheckQualityText}" Command="{Binding CheckQualityCommand}"
-                    ToolTip="Reads the selected formal modules from DOORS and checks every object against quality rules (missing content, vague wording such as TBD or should, or the rules in your own rules file). Use Ctrl or Shift to select several modules." />
-            <Button DockPanel.Dock="Right" Content="{Binding ExportModulesText}" Command="{Binding ExportModulesCommand}"
-                    ToolTip="Reads every object (heading, text, attributes) of the selected formal modules from DOORS and saves them as one JSON file, Excel workbook or HTML report; choose the file type when saving. Use Ctrl or Shift to select several modules." />
-            <CheckBox DockPanel.Dock="Right" Content="Include links" IsChecked="{Binding IncludeLinks}"
-                      ToolTip="Also export each object's outgoing and incoming links, with the identifier and text of the object at the other end (linked modules are opened read-only)." />
-            <CheckBox DockPanel.Dock="Right" Content="Include figures" IsChecked="{Binding IncludeFigures}"
-                      ToolTip="Also save embedded pictures and diagrams as PNG files in a folder next to the exported file." />
             <Button DockPanel.Dock="Right" Content="Export list to CSV…" Command="{Binding ExportCommand}" />
             <Grid Margin="0">
                 <TextBox Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}" />
@@ -128,8 +119,33 @@
             </Grid>
         </DockPanel>
 
+        <!-- Actions on the selected modules -->
+        <Border Grid.Row="3" Margin="8,0,8,8" Padding="8,6" CornerRadius="4"
+                Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+            <WrapPanel>
+                <WrapPanel.Resources>
+                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Setter Property="Margin" Value="4,2" />
+                    </Style>
+                </WrapPanel.Resources>
+                <TextBlock Text="Selected modules:" Style="{StaticResource BarLabel}" />
+                <Button Content="{Binding ExportModulesText}" Command="{Binding ExportModulesCommand}"
+                        ToolTip="Reads every object (heading, text, attributes) of the selected formal modules from DOORS and saves them as one JSON file, Excel workbook or HTML report; choose the file type when saving. Use Ctrl or Shift to select several modules." />
+                <CheckBox VerticalAlignment="Center" Margin="4,2,12,2" Content="Include figures" IsChecked="{Binding IncludeFigures}"
+                          ToolTip="Also save embedded pictures and diagrams as PNG files in a folder next to the exported file." />
+                <CheckBox VerticalAlignment="Center" Margin="4,2,12,2" Content="Include links" IsChecked="{Binding IncludeLinks}"
+                          ToolTip="Also export each object's outgoing and incoming links, with the identifier and text of the object at the other end (linked modules are opened read-only)." />
+                <Button Content="{Binding CheckQualityText}" Command="{Binding CheckQualityCommand}"
+                        ToolTip="Reads the selected formal modules from DOORS and checks every object against quality rules (missing content, vague wording such as TBD or should, or the rules in your own rules file). Use Ctrl or Shift to select several modules." />
+                <Button Content="{Binding TraceabilityText}" Command="{Binding TraceabilityCommand}"
+                        ToolTip="Reads the selected formal modules and their links from DOORS and shows which requirements are covered by links (e.g. derived from a system requirement, verified by a test). Linked modules are opened read-only. Use Ctrl or Shift to select several modules." />
+                <Button Content="Compare baselines…" Command="{Binding CompareBaselinesCommand}"
+                        ToolTip="Lists the baselines of the selected formal module and shows what changed between a baseline and the current version or another baseline, optionally with the linked objects that may need review. Select one formal module." />
+            </WrapPanel>
+        </Border>
+
         <!-- Items -->
-        <Grid Grid.Row="3" Margin="8,0,8,8">
+        <Grid Grid.Row="4" Margin="8,0,8,8">
             <DataGrid x:Name="ItemsGrid"
                       ItemsSource="{Binding ItemsView}"
                       SelectedItem="{Binding SelectedItem}"
@@ -148,6 +164,7 @@
                         <MenuItem Header="{Binding ExportModulesText}" Command="{Binding ExportModulesCommand}" />
                         <MenuItem Header="{Binding CheckQualityText}" Command="{Binding CheckQualityCommand}" />
                         <MenuItem Header="{Binding TraceabilityText}" Command="{Binding TraceabilityCommand}" />
+                        <MenuItem Header="Compare baselines…" Command="{Binding CompareBaselinesCommand}" />
                     </ContextMenu>
                 </DataGrid.ContextMenu>
                 <DataGrid.Columns>
@@ -191,7 +208,7 @@
         </Grid>
 
         <!-- Warnings -->
-        <Expander Grid.Row="4" Margin="8,0,8,8"
+        <Expander Grid.Row="5" Margin="8,0,8,8"
                   Visibility="{Binding HasWarnings, Converter={StaticResource BoolToVisibility}}">
             <Expander.Header>
                 <TextBlock Foreground="{DynamicResource WarningTextBrush}">
@@ -203,7 +220,7 @@
 
         <!-- Error report: what failed, why, and what to do. Placed at the bottom so the
              controls above don't move when it appears; only the module list gets shorter. -->
-        <Border Grid.Row="5" Background="{DynamicResource ErrorBackgroundBrush}" BorderBrush="{DynamicResource ErrorBorderBrush}" BorderThickness="0,1,0,0" Padding="12,10"
+        <Border Grid.Row="6" Background="{DynamicResource ErrorBackgroundBrush}" BorderBrush="{DynamicResource ErrorBorderBrush}" BorderThickness="0,1,0,0" Padding="12,10"
                 Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}"
                 AutomationProperties.LiveSetting="Assertive">
             <DockPanel LastChildFill="True">
@@ -232,7 +249,7 @@
         </Border>
 
         <!-- Status -->
-        <StatusBar Grid.Row="6" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}"
+        <StatusBar Grid.Row="7" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}"
                    BorderThickness="0,1,0,0">
             <StatusBar.ItemsPanel>
                 <ItemsPanelTemplate>

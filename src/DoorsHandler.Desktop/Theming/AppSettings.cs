@@ -30,6 +30,9 @@ public sealed class AppSettings
     /// <summary>The file format of the last module export, offered first next time.</summary>
     public ModuleExportFormat ExportFormat { get; set; } = ModuleExportFormat.Json;
 
+    /// <summary>Whether a baseline comparison also lists the change impact.</summary>
+    public bool IncludeChangeImpact { get; set; } = true;
+
     /// <summary>The traceability coverage rule last used.</summary>
     public CoverageDirection CoverageDirection { get; set; } = CoverageDirection.Outgoing;
 

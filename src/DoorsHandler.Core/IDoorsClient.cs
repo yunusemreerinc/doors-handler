@@ -37,6 +37,16 @@ public interface IDoorsClient : IDisposable
     /// <see cref="DoorsErrorKind.LinksNotSupported"/> when the DOORS client has none of the DXL functions needed.
     /// </summary>
     Task<DoorsModuleLinks> ReadLinksAsync(string moduleFullName, bool openLinkedModules, CancellationToken cancellationToken = default);
+
+    /// <summary>Lists the baselines of the formal module at <paramref name="moduleFullName"/>, oldest first.</summary>
+    Task<DoorsBaselineList> ListBaselinesAsync(string moduleFullName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads all objects of a baseline of the formal module at <paramref name="moduleFullName"/>,
+    /// like <see cref="ReadModuleAsync"/> does for the current version. The baseline is opened
+    /// read-only and closed again unless it was already open.
+    /// </summary>
+    Task<DoorsModuleContent> ReadBaselineAsync(string moduleFullName, DoorsBaseline baseline, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

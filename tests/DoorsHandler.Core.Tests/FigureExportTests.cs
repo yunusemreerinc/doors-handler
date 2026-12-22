@@ -273,6 +273,12 @@ public sealed class ModuleFigureExportTests : IDisposable
         public Task<DoorsModuleLinks> ReadLinksAsync(string moduleFullName, bool openLinkedModules, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<DoorsBaselineList> ListBaselinesAsync(string moduleFullName, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<DoorsModuleContent> ReadBaselineAsync(string moduleFullName, DoorsBaseline baseline, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public void Dispose() { }
     }
 

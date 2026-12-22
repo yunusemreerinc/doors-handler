@@ -8,6 +8,7 @@ using System.Windows.Input;
 using DoorsHandler.Core;
 using DoorsHandler.Core.Dxl;
 using DoorsHandler.Core.Export;
+using DoorsHandler.Core.Comparison;
 using DoorsHandler.Core.Quality;
 using DoorsHandler.Core.Traceability;
 using DoorsHandler.Desktop.Doors;
@@ -109,6 +110,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             () => IsConnected && !IsBusy && SelectedFormalModules.Count > 0);
         TraceabilityCommand = new AsyncRelayCommand(CheckTraceabilityAsync,
             () => IsConnected && !IsBusy && SelectedFormalModules.Count > 0);
+        CompareBaselinesCommand = new AsyncRelayCommand(CompareBaselinesAsync,
+            () => IsConnected && !IsBusy && SelectedFormalModules.Count == 1);
         RetryCommand = new AsyncRelayCommand(RetryAsync, () => Error is not null && !IsBusy);
         CopyErrorCommand = new RelayCommand(_ => CopyError(), _ => Error is not null);
         DismissErrorCommand = new RelayCommand(_ => Error = null, _ => Error is not null);
@@ -193,6 +196,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand ExportModulesCommand { get; }
     public ICommand CheckQualityCommand { get; }
     public ICommand TraceabilityCommand { get; }
+    public ICommand CompareBaselinesCommand { get; }
     public ICommand RetryCommand { get; }
     public ICommand CopyErrorCommand { get; }
     public ICommand DismissErrorCommand { get; }
@@ -613,6 +617,101 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
 
             ReportError(lost ? "Connection to DOORS lost" : "Could not check the modules", ex, retry: CheckQualityAsync);
+        }
+        finally
+        {
+            _operationCts.Dispose();
+            _operationCts = null;
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Lists the baselines of the selected formal module, lets the user pick two versions, reads
+    /// both (and, for the change impact, the current links) and shows the differences.
+    /// </summary>
+    private async Task CompareBaselinesAsync()
+    {
+        if (SelectedFormalModules is not [var module] || _client is null) return;
+
+        IsBusy = true;
+        Error = null;
+        _operationCts = new CancellationTokenSource();
+        var phase = "Could not list the baselines";
+        try
+        {
+            StatusText = $"Reading the baselines of {module.FullName}…";
+            var list = await _client.ListBaselinesAsync(module.FullName, _operationCts.Token);
+            if (list.Baselines.Count == 0)
+            {
+                StatusText = $"'{module.Name}' has no baselines to compare.";
+                return;
+            }
+
+            StatusText = $"{list.Baselines.Count} baseline(s) of {module.FullName}. Choose the versions to compare.";
+            var picker = new BaselinePickerViewModel(module, list.Baselines, _settings.IncludeChangeImpact);
+            var dialog = new BaselinePickerWindow(picker) { Owner = Application.Current.MainWindow };
+            if (dialog.ShowDialog() != true || picker.SelectedFrom is not { } from || picker.SelectedTo is not { } target)
+            {
+                StatusText = "Comparison cancelled.";
+                return;
+            }
+
+            if (_settings.IncludeChangeImpact != picker.IncludeImpact)
+            {
+                _settings.IncludeChangeImpact = picker.IncludeImpact;
+                _settings.Save();
+            }
+
+            var to = target.Value;
+            phase = "Could not compare the versions";
+            StatusText = $"Reading {ModuleComparer.Label(from)} of {module.FullName}…";
+            var before = await _client.ReadBaselineAsync(module.FullName, from, _operationCts.Token);
+            StatusText = $"Reading {ModuleComparer.Label(to).ToLowerInvariant()} of {module.FullName}…";
+            var after = to is null
+                ? await _client.ReadModuleAsync(module.FullName, _operationCts.Token)
+                : await _client.ReadBaselineAsync(module.FullName, to, _operationCts.Token);
+            var comparison = ModuleComparer.Compare(before, after, ModuleComparer.Label(from), ModuleComparer.Label(to));
+
+            ChangeImpactReport? impact = null;
+            Warnings.Clear();
+            foreach (var w in before.Warnings) Warnings.Add($"{comparison.FromLabel}: {w}");
+            foreach (var w in after.Warnings) Warnings.Add($"{comparison.ToLabel}: {w}");
+            if (picker.IncludeImpact)
+            {
+                StatusText = $"Reading the links of {module.FullName} for the change impact…";
+                try
+                {
+                    var links = await _client.ReadLinksAsync(module.FullName, openLinkedModules: true, _operationCts.Token);
+                    impact = ChangeImpactAnalyzer.Analyze(comparison, links, toIsCurrent: to is null);
+                }
+                catch (DoorsException ex) when (ex.Kind is not DoorsErrorKind.ConnectionLost)
+                {
+                    Warnings.Add($"The change impact could not be determined, because the links could not be read: {ex.Message}");
+                }
+            }
+
+            RefreshView();
+            var window = new ComparisonWindow(new ComparisonViewModel(comparison, impact))
+            {
+                Owner = Application.Current.MainWindow,
+            };
+            window.Show();
+            StatusText = impact is null ? comparison.Summary : $"{comparison.Summary} {impact.Summary}";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "Comparison cancelled.";
+        }
+        catch (Exception ex)
+        {
+            var lost = ex is DoorsException { Kind: DoorsErrorKind.ConnectionLost };
+            if (lost)
+            {
+                Disconnect();
+            }
+
+            ReportError(lost ? "Connection to DOORS lost" : phase, ex, retry: CompareBaselinesAsync);
         }
         finally
         {

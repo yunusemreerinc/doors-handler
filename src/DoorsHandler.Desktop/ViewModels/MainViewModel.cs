@@ -9,6 +9,7 @@ using DoorsHandler.Core;
 using DoorsHandler.Core.Dxl;
 using DoorsHandler.Core.Export;
 using DoorsHandler.Core.Comparison;
+using DoorsHandler.Core.Diagnostics;
 using DoorsHandler.Core.Quality;
 using DoorsHandler.Core.Traceability;
 using DoorsHandler.Desktop.Doors;
@@ -110,6 +111,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             () => IsConnected && !IsBusy && SelectedFormalModules.Count > 0);
         TraceabilityCommand = new AsyncRelayCommand(CheckTraceabilityAsync,
             () => IsConnected && !IsBusy && SelectedFormalModules.Count > 0);
+        DiagnosticsCommand = new RelayCommand(_ => RunDiagnostics(), _ => !IsBusy);
         CompareBaselinesCommand = new AsyncRelayCommand(CompareBaselinesAsync,
             () => IsConnected && !IsBusy && SelectedFormalModules.Count == 1);
         RetryCommand = new AsyncRelayCommand(RetryAsync, () => Error is not null && !IsBusy);
@@ -197,6 +199,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand CheckQualityCommand { get; }
     public ICommand TraceabilityCommand { get; }
     public ICommand CompareBaselinesCommand { get; }
+    public ICommand DiagnosticsCommand { get; }
     public ICommand RetryCommand { get; }
     public ICommand CopyErrorCommand { get; }
     public ICommand DismissErrorCommand { get; }
@@ -623,6 +626,33 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _operationCts.Dispose();
             _operationCts = null;
             IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Opens the diagnostics window, which checks the Windows side and, when connected, tries each
+    /// DOORS operation once. Modal, so no other DOORS operation runs meanwhile.
+    /// </summary>
+    private void RunDiagnostics()
+    {
+        var demo = SelectedMode.Value == ConnectionMode.Demo;
+        var root = string.IsNullOrWhiteSpace(RootPath) ? "/" : DxlScripts.NormalizePath(RootPath);
+        var module = SelectedFormalModules.FirstOrDefault()?.FullName;
+        List<KeyValuePair<string, string>> facts =
+        [
+            new("App version", AppInfo.Version),
+            new("Connection", SelectedMode.Label),
+            new("Connected", _session is null ? "No" : SessionText),
+            new("Root folder", root),
+        ];
+        var client = IsConnected ? _client : null;
+        var viewModel = new DiagnosticsViewModel(client, new Doors.EnvironmentInspector(demo), new DiagnosticsOptions(root, module), facts);
+        new DiagnosticsWindow(viewModel) { Owner = Application.Current.MainWindow }.ShowDialog();
+
+        if (IsConnected && _client is { IsConnected: false })
+        {
+            Disconnect();
+            StatusText = "The connection to DOORS was lost during the diagnostics. Connect again.";
         }
     }
 

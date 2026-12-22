@@ -85,6 +85,25 @@ public static class DxlScripts
         dhFinish()
         """;
 
+    /// <summary>
+    /// Script returning the session information (<c>S</c> line) and <paramref name="text"/> unchanged
+    /// (<c>E&lt;TAB&gt;text</c>), to check the DXL round trip and how non-English characters survive it.
+    /// </summary>
+    public static string Ping(string text) => Prelude
+        + "string dhEcho = " + ToDxlStringLiteral(text) + "\n"
+        + """
+        dhOut += "OK\n"
+        dhOut += "S"
+        dhField(doorsname())
+        dhField(getDatabaseName())
+        dhField(doorsInfo(infoVersion))
+        dhOut += "\n"
+        dhOut += "E"
+        dhField(dhEcho)
+        dhOut += "\n"
+        dhFinish()
+        """;
+
     /// <summary>Script listing folders, projects and modules under <paramref name="rootPath"/>.</summary>
     public static string ListItems(string rootPath, bool recursive)
     {

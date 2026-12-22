@@ -14,6 +14,7 @@ A Windows desktop app (WPF, .NET 8) that connects to the IBM DOORS (Classic, 9.x
 - **Quality check**: checks every object of the selected modules against quality rules (missing content, vague wording such as *TBD* or *should*, several requirements in one object, or your own rules from a rules file) and lists the findings, which you can save as Excel or CSV. See below.
 - **Traceability**: reads the links of the selected modules and shows which requirements are covered (for example derived from a system requirement, or verified by a test case), with the coverage per module; the report can be saved as Excel or CSV. Module exports can include each object's links too. See below.
 - **Compare baselines**: shows what changed in a formal module between a baseline and the current version or another baseline (added, deleted and modified objects, with old and new values), and optionally which linked objects may need review. See below.
+- **Diagnostics**: checks the DOORS installation and tries each DOORS operation once (read-only), showing what works on your DOORS version, with a report to send to your support team. See below.
 - Export the visible list as CSV (UTF-8 with BOM so Excel shows non-ASCII characters correctly; the column separator follows the Windows list separator, so Excel splits the columns).
 - Folders you have no access to don't stop the scan; they are reported as warnings.
 - If connecting or listing fails, an error banner explains **what happened**, **why** and **what to do**, with *Retry*, *Copy details* (to send to your support team) and technical details (HRESULT, privileges, architecture).
@@ -250,6 +251,27 @@ Every rule needs `id`, `severity` (`Error`, `Warning` or `Information`), `kind` 
 - Dates are read in DOORS' formats (e.g. `1 December 2026`), ISO format (`2026-12-01`) and the Windows date format.
 - Findings support a review. They are not a compliance or certification assessment.
 
+## Diagnostics
+
+Click **Diagnostics…** at the top right. The checks run at once (closing the window cancels them), and nothing is changed in DOORS:
+
+| Area | Check | What it shows |
+| --- | --- | --- |
+| Environment | This app | Version, 32/64-bit, administrator or not, Windows and .NET versions |
+| Environment | DOORS COM registration | Whether `DOORS.Application` is registered, which program it starts (32- and 64-bit registry) and its version |
+| Environment | DOORS client processes | How many DOORS clients run in your Windows session, and whether DOORS seems to run as administrator while this app doesn't |
+| DOORS | DXL round trip | That DOORS runs a script and answers, with user, database, DOORS version, DXL run limit and how long it took |
+| DOORS | Non-English characters | Whether Turkish, German and symbol characters (ğ ü ş ı İ ä ß µ € …) come back unchanged from DOORS |
+| DOORS | List folder | Lists the root folder (not its subfolders) |
+| DOORS | Read module | Reads the selected formal module, or the first formal module in the root folder |
+| DOORS | Figure and link functions | Which of the DXL functions for figures and links this DOORS version supports, with DOORS' messages for the others |
+| DOORS | Read links | Reads that module's links (linked modules are not opened) |
+| DOORS | List baselines / Read baseline | Lists its baselines and reads the newest one |
+
+The DOORS checks need a connection: connect first, and select a formal module (ideally one with links and baselines) before opening the window. A failed check doesn't stop the others; if the connection is lost, the remaining checks are not run.
+
+Each check shows **OK**, **Warning**, **Failed** or **Not run**; select one to see its details. **Copy report** and **Save report…** give all results as text. The report contains your DOORS user, database and module names, so check it before sending it on.
+
 ## How it works
 
 The DOORS client provides a COM automation server called `DOORS.Application`. The app attaches to it with late binding, so building it needs no DOORS type library or interop DLL:
@@ -276,9 +298,11 @@ src/
     Dxl/LinkScripts.cs        DXL that reads links (probes which link functions compile first)
     Traceability/             Link coverage analysis and report writer
     Comparison/               Baseline comparison, change impact and report writer
+    Diagnostics/              Diagnostic checks and their text report
   DoorsHandler.Desktop/     WPF app
     Doors/ComDxlExecutor.cs   DOORS COM bridge (DOORS.Application)
     Doors/StaWorker.cs        Separate STA thread for COM calls
+    Doors/EnvironmentInspector.cs  COM registration and DOORS process checks
     ViewModels/MainViewModel.cs
     ViewModels/QualityViewModel.cs
     ViewModels/TraceabilityViewModel.cs
@@ -288,6 +312,7 @@ src/
     TraceabilityWindow.xaml   Traceability coverage
     BaselinePickerWindow.xaml Choosing the versions to compare
     ComparisonWindow.xaml     Baseline comparison and change impact
+    DiagnosticsWindow.xaml    Diagnostics
     Themes/                   Light.xaml / Dark.xaml colour palettes, Controls.xaml control styles
     Theming/ThemeManager.cs   Theme switching, following the Windows setting, dark title bar
 tests/
@@ -314,6 +339,8 @@ When something fails, the app classifies the cause itself and shows it in the er
 | Module could not be opened | During export or quality check: the module was deleted, you have no read access, or it is locked exclusively | Refresh the list and try again, or check your access in DOORS. |
 
 The *Technical details* section shows the time, the error kind, the HRESULT, whether the app is 32- or 64-bit, and whether it runs as administrator.
+
+If a feature doesn't work on your DOORS version (figures, links, baselines), run **Diagnostics…** with a formal module selected and send the saved report to your support team: it shows which DXL functions DOORS supports and the messages DOORS gave for the others.
 
 ## Versioning
 

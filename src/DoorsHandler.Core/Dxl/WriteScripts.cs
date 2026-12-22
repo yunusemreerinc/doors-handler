@@ -145,11 +145,18 @@ public static class WriteScripts
         int dhStyle(Object o, string an) {
             int style = 0
             string rich = richTextWithOle(o.an)
+            RichTextParagraph rp
             RichText rt
-            for rt in rich do {
-                if (rt.isOle) return 2
-                if (rt.bold || rt.italic || rt.underline || rt.strikethru || rt.superscript || rt.subscript) style = 1
+            for rp in rich do {
+                if (rp.isBullet || rp.indentLevel > 0) style = 1
+                for rt in rp do {
+                    if (rt.isOle) return 2
+                    if (rt.bold || rt.italic || rt.underline || rt.strikethru || rt.superscript || rt.subscript) style = 1
+                }
             }
+            // Characters in the Symbol font read differently as Unicode, and would lose that font.
+            string plain = o.an ""
+            if (unicodeString(o.an) != plain) style = 1
             return style
         }
 
@@ -361,9 +368,11 @@ public static class WriteScripts
                         }
                     }
                     // Closing without saving discards the changes that were not saved.
-                    close(dhMod, false)
+                    bool dhClosed = close(dhMod, false)
                     if (dhFailure == "") {
                         dhOutcome("SAVED", "")
+                    } else if (!dhClosed) {
+                        dhOutcome("NOT_SAVED", dhFailure ". The module could not be closed and may still be open with unsaved changes: close DOORS without saving")
                     } else {
                         dhOutcome("NOT_SAVED", dhFailure)
                     }

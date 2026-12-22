@@ -33,7 +33,7 @@ public interface IDoorsWriter
 
 /// <summary>One attribute value to change.</summary>
 /// <param name="ExpectedValue">The value DOORS must still have, exactly as it was read; otherwise nothing is written.</param>
-/// <param name="AllowFormattingLoss">Whether text with bold, italic, … may be replaced by plain text.</param>
+/// <param name="AllowFormattingLoss">Whether text with bold, bullets, symbols, … may be replaced by plain text.</param>
 public sealed record ValueChange(
     int AbsoluteNumber, string Attribute, string ExpectedValue, string NewValue, bool AllowFormattingLoss = false);
 
@@ -75,7 +75,7 @@ public sealed record ChangeCheck(ChangeCheckCode Code, AttributeKind Kind)
         ChangeCheckCode.NotWritable => "You don't have the right to change this value, or it is locked.",
         ChangeCheckCode.InvalidValue => "DOORS doesn't accept this value for the attribute (wrong type, or not in its list of values).",
         ChangeCheckCode.ContainsOle => "The text contains an embedded picture or document, which would be deleted. Change it in DOORS.",
-        ChangeCheckCode.Formatted => "The text has formatting (bold, italic, …), which would be lost.",
+        ChangeCheckCode.Formatted => "The text has formatting (bold, bullets, symbols, …), which would be lost.",
         _ => "DOORS could not check this change.",
     };
 }

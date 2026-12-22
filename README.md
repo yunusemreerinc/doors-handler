@@ -254,7 +254,7 @@ Every rule needs `id`, `severity` (`Error`, `Warning` or `Information`), `kind` 
 
 ## Updating DOORS from Excel
 
-> **Note:** this has not yet been tried against a real DOORS client. That is why writing is locked until the write test below has passed on yours. Run it in a test database first.
+> **Note:** the scripts follow IBM's DXL Reference Manual (9.2), but have not yet been tried against a real DOORS client. That is why writing is locked until the write test below has passed on yours. Run it in a test database first.
 
 This is the only feature that changes DOORS data.
 
@@ -266,7 +266,7 @@ This is the only feature that changes DOORS data.
    | Status | Meaning |
    | --- | --- |
    | Ready | Can be written |
-   | Loses formatting | The text has bold, italic, … in DOORS and would become plain text; tick it if that is fine |
+   | Loses formatting | The text has bold, bullets, indents, Symbol-font characters, … in DOORS and would become plain text; tick it if that is fine |
    | Changed in DOORS | Someone changed the same value in DOORS since the export, so it isn't overwritten |
    | Already in DOORS | DOORS has the new value already |
    | Can't be written | For example a wrong type, a value that isn't in the attribute's list, a calculated attribute, text with an embedded picture, a deleted object, or a module that is open in DOORS or being edited by someone else |

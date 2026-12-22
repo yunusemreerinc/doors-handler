@@ -177,7 +177,7 @@ public sealed class UpdateViewModel : ObservableObject
         var formatted = chosen.Count(r => r.Item.Status == UpdateStatus.NeedsConfirmation);
         var question = $"Write {chosen.Count} change(s) to {modules.Count} module(s) in {_session.DatabaseName}?\n\n"
             + string.Join("\n", modules.Take(10)) + (modules.Count > 10 ? $"\n… and {modules.Count - 10} more" : string.Empty)
-            + (formatted > 0 ? $"\n\n{formatted} text(s) will lose their formatting (bold, italic, …)." : string.Empty)
+            + (formatted > 0 ? $"\n\n{formatted} text(s) will lose their formatting (bold, bullets, symbols, …)." : string.Empty)
             + $"\n\nThe old and new values are saved to:\n{log}";
         if (MessageBox.Show(question, "Write to DOORS", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
 

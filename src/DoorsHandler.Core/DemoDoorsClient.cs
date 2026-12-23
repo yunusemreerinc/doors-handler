@@ -1,13 +1,18 @@
 using DoorsHandler.Core.Diagnostics;
 using DoorsHandler.Core.Dxl;
+using DoorsHandler.Core.Writing;
 
 namespace DoorsHandler.Core;
 
 /// <summary>
 /// Offline client with a small sample database, for trying the UI on machines without DOORS.
 /// </summary>
-public sealed class DemoDoorsClient : IDoorsClient, IDoorsDiagnostics
+public sealed class DemoDoorsClient : IDoorsClient, IDoorsDiagnostics, IDoorsWriter
 {
+    // What was written in this session; the sample database itself never changes.
+    private readonly List<DoorsItem> _created = [];
+    private readonly Dictionary<string, DoorsModuleContent> _written = new(StringComparer.Ordinal);
+
     private static readonly DoorsItem[] Database =
     [
         Item(DoorsItemType.Project, "/Vehicle Project", "Sample project"),
@@ -69,7 +74,7 @@ public sealed class DemoDoorsClient : IDoorsClient, IDoorsDiagnostics
         }
 
         var prefix = root == "/" ? "/" : root + "/";
-        var items = Database
+        var items = Database.Concat(_created)
             .Where(i => i.FullName.StartsWith(prefix, StringComparison.Ordinal))
             .Where(i => recursive || i.ParentPath == root)
             .ToList();
@@ -81,13 +86,120 @@ public sealed class DemoDoorsClient : IDoorsClient, IDoorsDiagnostics
         if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
         await Task.Delay(200, cancellationToken).ConfigureAwait(false);
 
-        return Content(FindModule(moduleFullName));
+        return Current(moduleFullName);
     }
 
-    private static DoorsItem FindModule(string moduleFullName)
+    /// <summary>The module with the changes written in this session.</summary>
+    private DoorsModuleContent Current(string moduleFullName) =>
+        _written.TryGetValue(DxlScripts.NormalizePath(moduleFullName), out var content) ? content : Content(FindModule(moduleFullName));
+
+    public async Task<WriteApiSupport> CheckWriteSupportAsync(CancellationToken cancellationToken = default)
+    {
+        if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
+        await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+        return new WriteApiSupport(WriteScripts.EditVariants[0].Code, Check: true, CreateTestModule: true, Details: string.Empty);
+    }
+
+    public async Task<string> CreateTestModuleAsync(string folder, string name, CancellationToken cancellationToken = default)
+    {
+        if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
+        await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+        var parent = DxlScripts.NormalizePath(folder);
+        if (parent != "/" && !Database.Any(i => i.FullName == parent && !i.IsModule))
+        {
+            throw new DoorsException(DoorsErrorKind.RootNotFound, $"Folder or project '{parent}' was not found in DOORS, or you do not have access to it.");
+        }
+
+        var item = Item(DoorsItemType.Formal, parent == "/" ? $"/{name}" : $"{parent}/{name}", WriteTestModule.Description);
+        DoorsAttributeDefinition[] definitions =
+        [
+            new(WriteTestModule.TextAttribute, "Text"), new(WriteTestModule.NumberAttribute, "Integer"), new(WriteTestModule.ChoiceAttribute, "Boolean"),
+        ];
+        _created.Add(item);
+        _written[item.FullName] = new DoorsModuleContent(name, item.FullName, item.Description, definitions,
+        [
+            DemoObject("DHT", 1, 1, null, WriteTestModule.Heading, "", definitions, "", "", ""),
+            DemoObject("DHT", 2, 1, null, "", WriteTestModule.PlainText, definitions, WriteTestModule.PlainText, WriteTestModule.Number, WriteTestModule.Choice),
+            DemoObject("DHT", 3, 1, null, "", WriteTestModule.FormattedText, definitions, "", "", ""),
+        ], []);
+        return item.FullName;
+    }
+
+    public async Task<ModuleChangeCheck> CheckChangesAsync(
+        string moduleFullName, IReadOnlyList<ValueChange> changes, CancellationToken cancellationToken = default)
+    {
+        if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
+        await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+        var content = Current(moduleFullName);
+        return new ModuleChangeCheck(content.FullName, IsOpen: false, IsLocked: false, changes.Select(c => CheckChange(content, c)).ToList());
+    }
+
+    public async Task<ModuleWriteResult> ApplyChangesAsync(string moduleFullName, IReadOnlyList<ValueChange> changes)
+    {
+        if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
+        await Task.Delay(200).ConfigureAwait(false);
+        var content = Current(moduleFullName);
+        var checks = changes.Select(c => CheckChange(content, c)).ToList();
+        if (checks.Any(c => c.Code != ChangeCheckCode.Ready)) return new ModuleWriteResult(WriteOutcome.Refused, checks, [], string.Empty);
+
+        var objects = content.Objects.ToList();
+        foreach (var c in changes)
+        {
+            var i = objects.FindIndex(o => o.AbsoluteNumber == c.AbsoluteNumber);
+            objects[i] = c.Attribute switch
+            {
+                "Object Heading" => objects[i] with { Heading = c.NewValue },
+                "Object Text" => objects[i] with { Text = c.NewValue },
+                _ => objects[i] with { Attributes = new Dictionary<string, string>(objects[i].Attributes) { [c.Attribute] = c.NewValue } },
+            };
+        }
+
+        _written[content.FullName] = content with { Objects = objects };
+        return new ModuleWriteResult(WriteOutcome.Saved, checks, changes.Select(c => c.NewValue).ToList(), string.Empty);
+    }
+
+    /// <summary>
+    /// The demo rules: the attributes accept fixed lists of values, object 3 has formatted text, and the
+    /// objects with a sample figure hold it in their text.
+    /// </summary>
+    private static ChangeCheck CheckChange(DoorsModuleContent content, ValueChange change)
+    {
+        var o = content.Objects.FirstOrDefault(x => x.AbsoluteNumber == change.AbsoluteNumber);
+        if (o is null) return new(ChangeCheckCode.ObjectMissing, AttributeKind.Other);
+        var type = change.Attribute is "Object Heading" or "Object Text"
+            ? "Text"
+            : content.AttributeDefinitions.FirstOrDefault(a => a.Name == change.Attribute)?.Type;
+        if (type is null)
+        {
+            var system = Export.ModuleExcelExporter.StandardColumns.Contains(change.Attribute);
+            return new(system ? ChangeCheckCode.AttributeReadOnly : ChangeCheckCode.AttributeMissing, AttributeKind.Other);
+        }
+
+        string[]? choices = type switch
+        {
+            "Priority" => ["High", "Medium", "Low"],
+            "Status" => ["Draft", "In review", "Approved", "Rejected"],
+            "Verification" => ["Test", "Analysis", "Inspection", "Demonstration"],
+            "Boolean" => ["False", "True"],
+            _ => null,
+        };
+        var kind = choices is not null ? AttributeKind.Enumeration : type == "Text" ? AttributeKind.Text : AttributeKind.Other;
+        var valid = change.NewValue.Length == 0 || (choices?.Contains(change.NewValue) ?? (type != "Integer" || int.TryParse(change.NewValue, out _)));
+        var code = (ModuleUpdater.Value(o, change.Attribute) ?? string.Empty) != change.ExpectedValue ? ChangeCheckCode.ValueChanged
+            : !valid ? ChangeCheckCode.InvalidValue
+            : change.Attribute == "Object Text" && HasDemoFigure(o) ? ChangeCheckCode.ContainsOle
+            : change.Attribute == "Object Text" && o.AbsoluteNumber == 3 && !change.AllowFormattingLoss
+                && o.Text is WriteTestModule.FormattedText or "The system shall perform function 1.2 within 100 ms." ? ChangeCheckCode.Formatted
+            : ChangeCheckCode.Ready;
+        return new(code, kind);
+    }
+
+    private static bool HasDemoFigure(DoorsObject o) => o.Level == 2 && o.AbsoluteNumber % 5 == 2;
+
+    private static DoorsItem FindModule(string moduleFullName, IEnumerable<DoorsItem>? created = null)
     {
         var path = DxlScripts.NormalizePath(moduleFullName);
-        return Database.FirstOrDefault(i => i.FullName == path && i.Type == DoorsItemType.Formal)
+        return Database.Concat(created ?? []).FirstOrDefault(i => i.FullName == path && i.Type == DoorsItemType.Formal)
             ?? throw new DoorsException(DoorsErrorKind.ModuleNotAccessible,
                 $"Module '{path}' could not be opened (not found, or no read access).");
     }
@@ -142,7 +254,7 @@ public sealed class DemoDoorsClient : IDoorsClient, IDoorsDiagnostics
     {
         if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
         await Task.Delay(200, cancellationToken).ConfigureAwait(false);
-        var module = FindModule(moduleFullName);
+        var module = FindModule(moduleFullName, _created);
         return new DoorsBaselineList(module.FullName, DemoBaselines(module.FullName), []);
     }
 
@@ -156,7 +268,7 @@ public sealed class DemoDoorsClient : IDoorsClient, IDoorsDiagnostics
         if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
         await Task.Delay(200, cancellationToken).ConfigureAwait(false);
 
-        var module = FindModule(moduleFullName);
+        var module = FindModule(moduleFullName, _created);
         var baselines = DemoBaselines(module.FullName);
         var stage = baselines.ToList().FindIndex(b => b.IsSameVersion(baseline));
         if (stage < 0)
@@ -227,7 +339,7 @@ public sealed class DemoDoorsClient : IDoorsClient, IDoorsDiagnostics
         if (!IsConnected) throw new InvalidOperationException("Connect to DOORS first.");
         await Task.Delay(200, cancellationToken).ConfigureAwait(false);
 
-        var module = FindModule(moduleFullName);
+        var module = FindModule(moduleFullName, _created);
         var contents = new Dictionary<string, DoorsModuleContent>(StringComparer.Ordinal);
         DoorsObject? Find(string path, int abs)
         {
@@ -287,7 +399,7 @@ public sealed class DemoDoorsClient : IDoorsClient, IDoorsDiagnostics
         var content = await ReadModuleAsync(moduleFullName, cancellationToken).ConfigureAwait(false);
         var image = Convert.FromBase64String(SampleFigurePng);
         var figures = new List<DoorsFigure>();
-        foreach (var obj in content.Objects.Where(o => o.Level == 2 && o.AbsoluteNumber % 5 == 2))
+        foreach (var obj in content.Objects.Where(HasDemoFigure))
         {
             var fileName = $"{obj.AbsoluteNumber}_1.png";
             await File.WriteAllBytesAsync(Path.Combine(directory, fileName), image, cancellationToken).ConfigureAwait(false);

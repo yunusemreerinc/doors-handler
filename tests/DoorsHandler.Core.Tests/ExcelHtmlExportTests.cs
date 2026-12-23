@@ -40,7 +40,7 @@ public sealed class ExcelHtmlExportTests : IDisposable
     private static List<string> SheetNames(string path)
     {
         using var doc = SpreadsheetDocument.Open(path, false);
-        return doc.WorkbookPart!.Workbook!.Descendants<Sheet>().Select(s => s.Name!.Value!).ToList();
+        return doc.WorkbookPart!.Workbook!.Descendants<Sheet>().Where(s => s.State is null).Select(s => s.Name!.Value!).ToList();
     }
 
     [Fact]

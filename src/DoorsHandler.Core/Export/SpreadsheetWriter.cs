@@ -20,6 +20,11 @@ internal sealed class SpreadsheetWriter : IDisposable
 
     private const uint HeaderStyle = 1;
     private const uint WrapStyle = 2;
+    private const uint TextStyle = 3;
+    private const uint TextWrapStyle = 4;
+
+    /// <summary>Added to values that had to be shortened.</summary>
+    internal const string ShortenedMarker = " …[shortened]";
 
     private readonly SpreadsheetDocument _document;
     private readonly WorkbookPart _workbook;
@@ -49,12 +54,19 @@ internal sealed class SpreadsheetWriter : IDisposable
             new CellFormats(
                 new CellFormat(),
                 new CellFormat { FontId = 1U, FillId = 2U, ApplyFont = true, ApplyFill = true },
-                new CellFormat(new Alignment { WrapText = true, Vertical = VerticalAlignmentValues.Top }) { ApplyAlignment = true }));
+                new CellFormat(new Alignment { WrapText = true, Vertical = VerticalAlignmentValues.Top }) { ApplyAlignment = true },
+                // Number format 49 is Excel's "Text": what people type stays as typed ("1.0", "3-4", "=x").
+                new CellFormat { NumberFormatId = 49U, ApplyNumberFormat = true },
+                new CellFormat(new Alignment { WrapText = true, Vertical = VerticalAlignmentValues.Top })
+                    { NumberFormatId = 49U, ApplyNumberFormat = true, ApplyAlignment = true }));
         styles.Stylesheet.Save();
     }
 
     /// <summary>Values that didn't fit into a cell and were shortened.</summary>
     public int TruncatedCells { get; private set; }
+
+    /// <summary>The name given to the sheet added last (names are shortened and made unique).</summary>
+    public string LastSheetName { get; private set; } = string.Empty;
 
     /// <summary>
     /// Adds a sheet. <paramref name="rows"/> holds the cell values: <see cref="int"/>/<see cref="long"/>
@@ -62,6 +74,8 @@ internal sealed class SpreadsheetWriter : IDisposable
     /// </summary>
     /// <param name="wrapColumns">0-based columns whose text wraps (e.g. long requirement text).</param>
     /// <param name="widths">Column widths in characters; null for Excel's default.</param>
+    /// <param name="editable">Formats text cells as "Text", so Excel doesn't reinterpret what people type into them.</param>
+    /// <param name="hidden">Hides the sheet so that Excel doesn't offer to show it (for data only the app reads).</param>
     /// <returns>The number of rows written, without the header (rows beyond Excel's limit are left out).</returns>
     public int AddSheet(
         string name,
@@ -69,15 +83,21 @@ internal sealed class SpreadsheetWriter : IDisposable
         IEnumerable<IReadOnlyList<object?>> rows,
         IReadOnlyCollection<int>? wrapColumns = null,
         IReadOnlyList<double?>? widths = null,
+        bool editable = false,
+        bool hidden = false,
         CancellationToken cancellationToken = default)
     {
         var worksheet = _workbook.AddNewPart<WorksheetPart>();
-        _sheets.Append(new Sheet
+        LastSheetName = UniqueSheetName(name);
+        var sheet = new Sheet
         {
             Id = _workbook.GetIdOfPart(worksheet),
             SheetId = _nextSheetId++,
-            Name = UniqueSheetName(name),
-        });
+            Name = LastSheetName,
+        };
+        if (hidden) sheet.State = SheetStateValues.VeryHidden;
+        _sheets.Append(sheet);
+        var (plain, wrapped) = editable ? (TextStyle, TextWrapStyle) : (0U, WrapStyle);
 
         var written = 0;
         using (var writer = OpenXmlWriter.Create(worksheet))
@@ -117,7 +137,7 @@ internal sealed class SpreadsheetWriter : IDisposable
                     switch (row[i])
                     {
                         case null:
-                            writer.WriteElement(new Cell());
+                            writer.WriteElement(new Cell { StyleIndex = plain });
                             break;
                         case int or long:
                             writer.WriteElement(new Cell(new CellValue(Convert.ToString(row[i], CultureInfo.InvariantCulture)!))
@@ -125,7 +145,7 @@ internal sealed class SpreadsheetWriter : IDisposable
                             break;
                         default:
                             WriteText(writer, Convert.ToString(row[i], CultureInfo.InvariantCulture) ?? string.Empty,
-                                wrapColumns?.Contains(i) == true ? WrapStyle : 0U);
+                                wrapColumns?.Contains(i) == true ? wrapped : plain);
                             break;
                     }
                 }
@@ -150,10 +170,9 @@ internal sealed class SpreadsheetWriter : IDisposable
         var text = CellText(value);
         if (text.Length > MaxCellCharacters)
         {
-            const string marker = " …[shortened]";
-            var keep = MaxCellCharacters - marker.Length;
+            var keep = MaxCellCharacters - ShortenedMarker.Length;
             if (char.IsHighSurrogate(text[keep - 1])) keep--;
-            text = text[..keep] + marker;
+            text = text[..keep] + ShortenedMarker;
             TruncatedCells++;
         }
 

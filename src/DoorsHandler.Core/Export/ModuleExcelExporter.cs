@@ -1,10 +1,12 @@
 using System.Globalization;
+using DoorsHandler.Core.Writing;
 
 namespace DoorsHandler.Core.Export;
 
 /// <summary>
 /// Writes exported modules as an Excel workbook: a "Modules" summary sheet, then one sheet per
 /// module with one row per object (system attributes first, then the module's own attributes).
+/// A hidden sheet remembers the exported values, so an edited workbook can be written back.
 /// </summary>
 public static class ModuleExcelExporter
 {
@@ -24,6 +26,7 @@ public static class ModuleExcelExporter
         CancellationToken cancellationToken = default)
     {
         var warnings = new List<string>();
+        var originals = new UpdateOriginals(session, exportedAt);
         using (var workbook = new SpreadsheetWriter(path))
         {
             workbook.AddSheet(
@@ -72,7 +75,8 @@ public static class ModuleExcelExporter
                 });
 
                 var written = workbook.AddSheet(result.Module.Name, headers, rows, wrapColumns: [4, 5], widths: widths,
-                    cancellationToken: cancellationToken);
+                    editable: true, cancellationToken: cancellationToken);
+                originals.AddModule(workbook.LastSheetName, content, attributes);
                 if (written < content.Objects.Count)
                 {
                     warnings.Add($"'{result.Module.FullName}': only the first {written:N0} of {content.Objects.Count:N0} objects fit into an Excel sheet.");
@@ -107,6 +111,9 @@ public static class ModuleExcelExporter
                     warnings.Add($"Only the first {written:N0} of {total:N0} links fit into the Links sheet.");
                 }
             }
+
+            // Lets "Update from Excel" tell what was edited, and what changed in DOORS since the export.
+            originals.WriteTo(workbook, cancellationToken);
 
             if (workbook.TruncatedCells > 0)
             {

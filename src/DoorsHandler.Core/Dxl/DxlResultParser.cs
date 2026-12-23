@@ -1,4 +1,5 @@
 using System.Text;
+using DoorsHandler.Core.Writing;
 
 namespace DoorsHandler.Core.Dxl;
 
@@ -225,6 +226,95 @@ public static class DxlResultParser
         return new DoorsBaselineList(fullName, ordered, warnings);
     }
 
+    /// <summary>Parses the result of <see cref="WriteScripts.Probe"/>.</summary>
+    public static WriteApiSupport ParseWriteProbe(string? raw)
+    {
+        var results = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var fields in ReadLines(raw))
+        {
+            if (fields[0] == "P") results[Field(fields, 1)] = Field(fields, 2);
+        }
+
+        bool Supported(string key) => results.TryGetValue(key, out var messages) && CompiledCleanly(messages);
+
+        var details = string.Join(Environment.NewLine, results
+            .Where(r => !CompiledCleanly(r.Value))
+            .Select(r => $"{r.Key}: {r.Value.Trim()}"));
+        return new WriteApiSupport(
+            WriteScripts.EditVariants.FirstOrDefault(v => Supported(v.Key)).Code,
+            Supported(WriteScripts.CheckKey), Supported(WriteScripts.CreateKey), details);
+    }
+
+    /// <summary>Parses the result of <see cref="WriteScripts.CreateTestModule"/>: the module's full path.</summary>
+    public static string ParseCreatedModule(string? raw) =>
+        ReadLines(raw).Where(f => f[0] == "M").Select(f => Field(f, 1)).FirstOrDefault()
+        ?? throw new DoorsException(DoorsErrorKind.ScriptFailed, "DOORS did not return the new module.");
+
+    /// <summary>Parses the result of <see cref="WriteScripts.CheckChanges"/> for <paramref name="count"/> changes.</summary>
+    public static ModuleChangeCheck ParseChangeChecks(string? raw, string fullName, int count)
+    {
+        var lines = ReadLines(raw);
+        return new ModuleChangeCheck(
+            fullName,
+            lines.Any(f => f[0] == "K" && Field(f, 1) == "OPEN"),
+            lines.Any(f => f[0] == "K" && Field(f, 1) == "LOCKED"),
+            ReadChecks(lines, count));
+    }
+
+    /// <summary>Parses the result of <see cref="WriteScripts.ApplyChanges"/> for <paramref name="count"/> changes.</summary>
+    public static ModuleWriteResult ParseWriteResult(string? raw, int count)
+    {
+        var lines = ReadLines(raw);
+        var end = lines.LastOrDefault(f => f[0] == "T");
+        WriteOutcome? outcome = end is null ? null : Field(end, 1) switch
+        {
+            "SAVED" => WriteOutcome.Saved,
+            "REFUSED" => WriteOutcome.Refused,
+            "NOT_SAVED" => WriteOutcome.NotSaved,
+            _ => null,
+        };
+        var stored = lines.Where(f => f[0] == "R").Select(f => Field(f, 2)).ToList();
+        if (outcome is null || (outcome == WriteOutcome.Saved && stored.Count != count))
+        {
+            throw new DoorsException(DoorsErrorKind.ScriptFailed, "DOORS did not report how writing ended.");
+        }
+
+        return new ModuleWriteResult(outcome.Value, ReadChecks(lines, count),
+            outcome == WriteOutcome.Saved ? stored : [], Field(end!, 2).Trim());
+    }
+
+    /// <summary>The <c>C</c> lines by index; a change DOORS said nothing about counts as not checked.</summary>
+    private static List<ChangeCheck> ReadChecks(List<string[]> lines, int count)
+    {
+        var checks = Enumerable.Repeat(new ChangeCheck(ChangeCheckCode.Unknown, AttributeKind.Other), count).ToList();
+        foreach (var fields in lines.Where(f => f[0] == "C"))
+        {
+            if (!int.TryParse(Field(fields, 1).Trim(), out var index) || index < 0 || index >= count) continue;
+            checks[index] = new ChangeCheck(
+                Field(fields, 2) switch
+                {
+                    "READY" => ChangeCheckCode.Ready,
+                    "OBJECT_MISSING" => ChangeCheckCode.ObjectMissing,
+                    "CHANGED" => ChangeCheckCode.ValueChanged,
+                    "ATTR_MISSING" => ChangeCheckCode.AttributeMissing,
+                    "ATTR_READONLY" => ChangeCheckCode.AttributeReadOnly,
+                    "NOT_WRITABLE" => ChangeCheckCode.NotWritable,
+                    "INVALID" => ChangeCheckCode.InvalidValue,
+                    "OLE" => ChangeCheckCode.ContainsOle,
+                    "FORMATTED" => ChangeCheckCode.Formatted,
+                    _ => ChangeCheckCode.Unknown,
+                },
+                Field(fields, 3) switch
+                {
+                    "text" => AttributeKind.Text,
+                    "enum" => AttributeKind.Enumeration,
+                    _ => AttributeKind.Other,
+                });
+        }
+
+        return checks;
+    }
+
     /// <summary><c>checkDXL</c> returns nothing, or only warnings (<c>-W-</c>), for code that compiles.</summary>
     private static bool CompiledCleanly(string messages) =>
         string.IsNullOrWhiteSpace(messages) || (messages.Contains("-W-") && !messages.Contains("-E-"));
@@ -310,6 +400,7 @@ public static class DxlResultParser
                             "ROOT_NOT_FOUND" => DoorsErrorKind.RootNotFound,
                             "MODULE_NOT_ACCESSIBLE" => DoorsErrorKind.ModuleNotAccessible,
                             "BASELINE_NOT_FOUND" => DoorsErrorKind.ModuleNotAccessible,
+                            "MODULE_OPEN" or "MODULE_LOCKED" => DoorsErrorKind.ModuleNotAccessible,
                             _ => DoorsErrorKind.ScriptFailed,
                         },
                         DescribeError(code, Field(fields, 2), Field(fields, 3)));
@@ -336,6 +427,12 @@ public static class DxlResultParser
             ? $"Module '{detail}' could not be opened (not found, or no read access)."
             : $"Module '{detail}' could not be opened: {doorsMessage.Trim()}",
         "BASELINE_NOT_FOUND" => $"The selected baseline of module '{detail}' was not found, or you do not have access to it.",
+        "MODULE_OPEN" => $"Module '{detail}' is open in DOORS. Close it there, so no unsaved work is affected, and try again.",
+        "MODULE_LOCKED" => $"Module '{detail}' could not be opened for editing (someone else may be editing it, or you may not have the right to change it)."
+            + (string.IsNullOrWhiteSpace(doorsMessage) ? "" : $" DOORS reported: {doorsMessage.Trim()}"),
+        "CANNOT_CREATE" => $"You don't have the right to create modules in '{detail}'.",
+        "NAME_TAKEN" => $"There already is an item called '{detail}'.",
+        "CREATE_FAILED" => $"The test module '{detail}' could not be created completely. DOORS reported: {doorsMessage.Trim()}",
         _ => string.IsNullOrEmpty(detail) ? $"DOORS error: {code}" : $"DOORS error ({code}): {detail}",
     };
 
